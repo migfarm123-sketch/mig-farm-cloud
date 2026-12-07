@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123d31">
+  <meta name="description" content="Mig Farm Cloud — واجهة تجريبية لإدارة البيوت المحمية ومراقبة قراءاتها.">
+  <title>Mig Farm Cloud | مزرعتي</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./modules.css">
+  <script src="./app.js" defer></script>
+  <script src="./modules.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="التنقل الرئيسي">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">✳</span><span><strong>MIG Farm Cloud</strong><small>منصة الزراعة الذكية</small></span></div>
+      <div class="side-label">مساحة العمل</div>
+      <nav class="side-nav">
+        <button class="nav-item active" data-view="overview" aria-current="page"><span class="nav-icon">▦</span>مزرعتي</button>
+        <button class="nav-item" data-view="operations"><span class="nav-icon">◫</span>التشغيل</button>
+        <button class="nav-item" data-view="alerts"><span class="nav-icon">♧</span>التنبيهات <span class="nav-count" id="nav-alert-count">2</span></button>
+        <button class="nav-item" data-view="history"><span class="nav-icon">▤</span>السجل</button>
+      </nav>
+      <div class="side-label admin-label">إدارة MIG</div>
+      <nav class="side-nav"><button class="nav-item" data-view="customers"><span class="nav-icon">♙</span>العملاء</button></nav>
+      <div class="side-foot"><div class="demo-pill"><span class="dot"></span>نسخة عرض تجريبية</div><p>لا تتصل هذه الواجهة بأجهزة حقيقية، ولا ترسل أوامر تشغيل.</p></div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-title"><span class="eyebrow">MIG FARM CLOUD</span><strong id="page-title">مزرعتي</strong></div>
+        <div class="topbar-actions"><span class="connection-pill"><span class="connection-dot"></span>بيانات توضيحية</span><div class="avatar" aria-label="حساب تجريبي">MF</div></div>
+      </header>
+
+      <main id="main-content">
+        <section class="view active" id="view-overview" aria-labelledby="overview-title">
+          <div class="hero">
+            <div class="hero-copy"><span class="hero-kicker">مرحبًا بك في مزرعتك</span><h1 id="overview-title">كل بيت محمي، في مكان واحد.</h1><p>تابع القراءات، راجع حالة الأجهزة، وانتقل من التنبيه إلى تفاصيله من لوحة واحدة.</p><div class="hero-meta"><span>مزرعة النخيل</span><span class="meta-divider"></span><span>٣ بيوت محمية</span></div></div>
+            <div class="hero-art" aria-hidden="true"><div class="art-sun"></div><div class="art-hill hill-back"></div><div class="art-hill hill-front"></div><div class="art-house"><div class="house-roof"></div><div class="house-body"><i></i><i></i><i></i></div></div><div class="art-ground"></div></div>
+          </div>
+
+          <div class="section-heading"><div><span class="eyebrow">نظرة عامة</span><h2>البيوت المحمية</h2></div><span class="section-note">اختر بيتًا لعرض تفاصيله</span></div>
+          <div class="houses" id="house-list" role="group" aria-label="البيوت المحمية"></div>
+
+          <div class="status-banner" id="freshness-banner" role="status"></div>
+
+          <div class="section-heading readings-heading"><div><span class="eyebrow">القياسات</span><h2>قراءات <span id="selected-house-name">البيت المحمي ١</span></h2></div><button class="text-button" id="show-history" type="button">عرض سجل القراءات</button></div>
+          <div class="readings" id="readings"></div>
+
+          <div class="overview-grid">
+            <article class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">اتجاه القراءة</span><h3>حرارة الهواء</h3></div><span class="quiet-badge">بيانات توضيحية</span></div><div class="chart-wrap" id="chart-wrap"><svg class="chart" viewBox="0 0 600 190" role="img" aria-label="رسم توضيحي لتغير حرارة الهواء عبر خمس قراءات"><defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#60a98a" stop-opacity=".26"/><stop offset="1" stop-color="#60a98a" stop-opacity="0"/></linearGradient></defs><path class="grid-line" d="M30 38H580M30 88H580M30 138H580"/><path d="M35 126 C105 118 135 84 205 96 S315 148 380 113 S485 45 570 59 L570 170 L35 170Z" fill="url(#chart-fill)"/><path d="M35 126 C105 118 135 84 205 96 S315 148 380 113 S485 45 570 59" fill="none" stroke="#258563" stroke-width="4" stroke-linecap="round"/><circle cx="570" cy="59" r="7" fill="#258563" stroke="white" stroke-width="4"/></svg><div class="chart-axis"><span>القراءة ١</span><span>القراءة ٢</span><span>القراءة ٣</span><span>القراءة ٤</span><span>القراءة ٥</span></div></div><p class="chart-empty" id="chart-empty" hidden>لا يوجد سجل قراءات لهذا البيت حتى الآن.</p><p class="panel-footnote">الرسم يوضح شكل العرض المقترح؛ لا يمثل سجل قياس فعلي.</p></article>
+            <article class="panel devices-panel"><div class="panel-heading"><div><span class="eyebrow">داخل البيت</span><h3>الأجهزة</h3></div><button class="text-button" data-view="operations" type="button">كل الأجهزة</button></div><div id="device-summary"></div></article>
+          </div>
+        </section>
+
+        <section class="view" id="view-operations" aria-labelledby="operations-title">
+          <div class="page-heading"><span class="eyebrow">التحكم والأتمتة</span><h1 id="operations-title">التشغيل</h1><p>تظهر الوظائف المتاحة لكل جهاز داخل البيت المرتبط به.</p></div>
+          <div class="notice"><span class="notice-icon">i</span><div><strong>وضع العرض فقط</strong><p>أزرار هذه الصفحة تعرض مسار الأمر المقترح. تشغيل الأجهزة الفعلي يتطلب ربط Xiaoma وتأكيد التنفيذ من الجهاز.</p></div></div>
+          <div class="section-heading"><div><span class="eyebrow">مزرعة النخيل</span><h2>أجهزة البيت المحمي ١</h2></div><span class="section-note">٥ أجهزة في المثال</span></div>
+          <div class="operation-list" id="operation-list"></div>
+          <div class="section-heading"><div><span class="eyebrow">قواعد التشغيل</span><h2>الجداول والأتمتة</h2></div></div>
+          <article class="panel automation-panel"><div class="automation-icon">◷</div><div><h3>قواعد واضحة وقابلة للمراجعة</h3><p>تحدد القاعدة الجهاز، الشرط أو الوقت، فترة السريان، والفاصل بين مرات التنفيذ. عند الربط نتحقق مما ينفذ محليًا وما يحتاج إلى السحابة.</p></div><span class="quiet-badge">بعد ربط الأجهزة</span></article>
+        </section>
+
+        <section class="view" id="view-alerts" aria-labelledby="alerts-title"><div class="page-heading"><span class="eyebrow">المتابعة</span><h1 id="alerts-title">التنبيهات</h1><p>كل تنبيه مرتبط ببيت وجهاز ووقت حدوثه.</p></div><div class="filter-row"><label for="alert-filter">عرض التنبيهات</label><select id="alert-filter"><option value="all">الكل</option><option value="unread">غير المقروءة</option><option value="read">المقروءة</option></select></div><div id="alert-list" class="alert-list"></div><p class="disclaimer">حالة القراءة هنا محفوظة في هذا المتصفح لأغراض العرض فقط.</p></section>
+
+        <section class="view" id="view-history" aria-labelledby="history-title"><div class="page-heading"><span class="eyebrow">الأثر التشغيلي</span><h1 id="history-title">السجل</h1><p>مساحة موحدة لقراءات الحساسات والتنبيهات وأوامر التشغيل.</p></div><div class="filter-row"><label for="history-filter">نوع الحدث</label><select id="history-filter"><option value="all">كل الأحداث</option><option value="sensor">قراءات</option><option value="alert">تنبيهات</option><option value="command">أوامر</option></select></div><div class="panel table-panel"><div class="table-scroll"><table><thead><tr><th>الحدث</th><th>البيت</th><th>التوقيت</th><th>الحالة</th></tr></thead><tbody id="history-body"></tbody></table></div></div><p class="disclaimer">الأحداث المعروضة أمثلة تصميمية، وليست سجلًا تشغيليًا.</p></section>
+
+        <section class="view" id="view-customers" aria-labelledby="customers-title"><div class="page-heading"><span class="eyebrow">لوحة MIG الداخلية</span><h1 id="customers-title">إدارة العملاء</h1><p>ابدأ من العميل لمراجعة ربط مزارعه وأجهزته وحالة الاتصال.</p></div><div class="notice"><span class="notice-icon">i</span><div><strong>تصور لواجهة الدعم</strong><p>في المنتج الفعلي، لا تظهر هذه الصفحة إلا لموظفي MIG المصرح لهم، مع سجل لكل دخول تشغيلي.</p></div></div><div class="customer-grid"><article class="customer-card"><div class="customer-icon">ن</div><div><h3>مزرعة النخيل</h3><p>٣ بيوت محمية</p></div><span class="status-tag green">مربوطة</span><div class="customer-footer">الإجراء المقترح: مراجعة حالة الاتصال</div></article><article class="customer-card"><div class="customer-icon pale">و</div><div><h3>مزرعة الواحة</h3><p>بيت محمي واحد</p></div><span class="status-tag amber">قيد التجهيز</span><div class="customer-footer">الإجراء المقترح: استكمال ربط الأجهزة</div></article></div><article class="panel permissions-panel"><div><span class="eyebrow">أساس المنصة</span><h3>ملكية وصلاحيات منفصلة</h3><p>كل عميل يملك مزارعه ويدعو فريقه. يُتحقق من العميل والدور وملكية الجهاز عند كل قراءة أو أمر أو تصدير.</p></div><div class="permission-chain"><span>حساب العميل</span><b>←</b><span>المزرعة</span><b>←</b><span>البيت أو القطاع</span><b>←</b><span>الجهاز أو الحساس</span></div></article></section>
+      </main>
+    </div>
+  </div>
+
+  <nav class="mobile-nav" aria-label="التنقل على الجوال"><button class="active" data-view="overview"><span>▦</span>مزرعتي</button><button data-view="operations"><span>◫</span>التشغيل</button><button data-view="alerts"><span>♧</span>التنبيهات</button><button data-view="history"><span>▤</span>السجل</button><button data-view="customers"><span>♙</span>MIG</button></nav>
+  <dialog id="command-dialog"><form method="dialog"><button class="close-button" aria-label="إغلاق" value="close">×</button><span class="eyebrow">مسار الأمر</span><h2 id="dialog-title">تشغيل الجهاز</h2><p>في النسخة المتصلة، يظهر للمستخدم أولًا أن الطلب أُرسل، ثم يؤكد الجهاز التنفيذ أو يتعذر التأكيد. تنتهي صلاحية الطلب عند انقطاع الاتصال حتى لا ينفذ متأخرًا.</p><ol><li>إرسال الطلب</li><li>انتظار تأكيد الجهاز</li><li>تسجيل النتيجة واسم المنفذ</li></ol><div class="dialog-note">هذه معاينة للتجربة؛ لم يُرسل أي أمر.</div><button class="primary-button" value="close">فهمت</button></form></dialog>
+</body>
+</html>
