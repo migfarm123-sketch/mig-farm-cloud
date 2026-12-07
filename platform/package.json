@@ -1,0 +1,13 @@
+{
+  "name": "mig-farm-cloud-platform",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "add-tenant": "node scripts/add-tenant.mjs"
+  }
+}

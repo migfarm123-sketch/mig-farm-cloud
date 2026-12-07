@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDatabase } from '../src/db.mjs';
+import { createApp } from '../src/app.mjs';
+import { hashPassword, uid } from '../src/security.mjs';
+
+const at='2026-12-07T10:00:00.000Z';
+const pass='Strong demo password 123';
+function insert(db,table,fields) {
+  const keys=Object.keys(fields);
+  db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(()=>'?').join(',')})`).run(...Object.values(fields));
+}
+async function start(app) {
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+  return `http://127.0.0.1:${app.address().port}`;
+}
+async function request(base,path,{method='GET',cookie,body,headers={}}={}) {
+  const response=await fetch(base+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(body?{'Content-Type':'application/json'}:{}),...headers},body:body?JSON.stringify(body):undefined});
+  return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};
+}
+
+test('tenant and site scopes, roles, command lifecycle, support expiry',async t=>{
+  const db=openDatabase(),ids={};let current=Date.parse(at);
+  for(const name of ['tenantA','tenantB','ownerA','ownerB','viewerA','workerA','support','farmA','farmB','siteA1','siteA2','siteB','deviceA','deviceB','readingA','readingB']) ids[name]=uid();
+  for(const name of ['tenantA','tenantB']) insert(db,'tenants',{id:ids[name],name,created_at:at});
+  for(const name of ['ownerA','ownerB','viewerA','workerA','support']) insert(db,'users',{id:ids[name],email:`${name.toLowerCase()}@example.test`,password_hash:hashPassword(pass),created_at:at});
+  for(const [tenant,user,role] of [['tenantA','ownerA','owner'],['tenantB','ownerB','owner'],['tenantA','viewerA','viewer'],['tenantA','workerA','worker']]) insert(db,'memberships',{tenant_id:ids[tenant],user_id:ids[user],role});
+  insert(db,'farms',{id:ids.farmA,tenant_id:ids.tenantA,name:'Farm A',created_at:at});
+  insert(db,'farms',{id:ids.farmB,tenant_id:ids.tenantB,name:'Farm B',created_at:at});
+  for(const [site,tenant,farm] of [['siteA1','tenantA','farmA'],['siteA2','tenantA','farmA'],['siteB','tenantB','farmB']]) insert(db,'sites',{id:ids[site],tenant_id:ids[tenant],farm_id:ids[farm],name:site,created_at:at});
+  for(const user of ['viewerA','workerA']) insert(db,'user_sites',{tenant_id:ids.tenantA,user_id:ids[user],site_id:ids.siteA1});
+  for(const [device,tenant,site] of [['deviceA','tenantA','siteA1'],['deviceB','tenantB','siteB']]) insert(db,'devices',{id:ids[device],tenant_id:ids[tenant],site_id:ids[site],name:device,kind:'fan',vendor_device_id:device,capabilities:'["open","close"]',connection_status:'online',created_at:at});
+  for(const [reading,tenant,site,device] of [['readingA','tenantA','siteA1','deviceA'],['readingB','tenantB','siteB','deviceB']]) insert(db,'sensor_readings',{id:ids[reading],tenant_id:ids[tenant],site_id:ids[site],device_id:ids[device],channel:'temperature',value:31,unit:'C',measured_at:at,received_at:at});
+
+  const app=createApp({db,now:()=>current,secureCookies:false});
+  const base=await start(app);
+  try {
+    await t.test('local web client is served with a restrictive policy',async()=>{
+      const response=await fetch(base+'/');
+      assert.equal(response.status,200);
+      assert.match(response.headers.get('content-security-policy'),/script-src 'self'/);
+      assert.match(await response.text(),/Mig Farm Cloud/);
+    });
+    const login=async name=>(await request(base,'/api/login',{method:'POST',body:{email:`${name.toLowerCase()}@example.test`,password:pass}})).cookie;
+    const viewer=await login('viewerA'),worker=await login('workerA'),owner=await login('ownerA'),support=await login('support');
+    await t.test('viewer sees only assigned site and no other tenant',async()=>{
+      const sites=await request(base,`/api/tenants/${ids.tenantA}/sites`,{cookie:viewer});
+      assert.deepEqual(sites.data.sites.map(x=>x.id),[ids.siteA1]);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantB}/sites`,{cookie:viewer})).status,404);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/readings?site_id=${ids.siteA2}`,{cookie:viewer})).status,404);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/readings`,{cookie:viewer})).data.readings.length,1);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/commands`,{method:'POST',cookie:viewer,headers:{'Idempotency-Key':'viewer-attempt'},body:{deviceId:ids.deviceA,action:'open'}})).status,403);
+    });
+    await t.test('unconfigured provider never sends, replay uses the same command',async()=>{
+      const url=`/api/tenants/${ids.tenantA}/commands`,body={deviceId:ids.deviceA,action:'open'};
+      const first=await request(base,url,{method:'POST',cookie:worker,headers:{'Idempotency-Key':'command-1'},body});
+      assert.equal(first.status,503);
+      const second=await request(base,url,{method:'POST',cookie:worker,headers:{'Idempotency-Key':'command-1'},body});
+      assert.equal(second.status,200);assert.equal(second.data.replayed,true);assert.equal(second.data.command.state,'failed');
+      assert.equal(db.prepare('SELECT count(*) AS n FROM commands').get().n,1);
+    });
+    await t.test('support is granted a bounded window and expires',async()=>{
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/sites`,{cookie:support})).status,404);
+      const grant=await request(base,`/api/tenants/${ids.tenantA}/support-grants`,{method:'POST',cookie:owner,body:{email:'support@example.test',minutes:1}});
+      assert.equal(grant.status,201);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/sites`,{cookie:support})).data.sites.length,2);
+      current+=61000;
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/sites`,{cookie:support})).status,404);
+    });
+    await t.test('owner cannot attach a site to a farm from another tenant',async()=>{
+      const created=await request(base,`/api/tenants/${ids.tenantA}/sites`,{method:'POST',cookie:owner,body:{name:'Invalid',farmId:ids.farmB}});
+      assert.equal(created.status,404);
+    });
+    await t.test('owner cannot grant a user foreign or duplicate site scopes',async()=>{
+      const path=`/api/tenants/${ids.tenantA}/users`;
+      const foreign=await request(base,path,{method:'POST',cookie:owner,body:{email:'foreign@example.test',password:pass,role:'viewer',siteIds:[ids.siteB]}});
+      assert.equal(foreign.status,400);
+      const duplicate=await request(base,path,{method:'POST',cookie:owner,body:{email:'duplicate@example.test',password:pass,role:'viewer',siteIds:[ids.siteA1,ids.siteA1]}});
+      assert.equal(duplicate.status,400);
+    });
+    await t.test('provider acceptance and device confirmation remain separate',async()=>{
+      let sends=0;
+      const provider={
+        async sendCommand(){sends++;return {accepted:true,providerCommandId:'vendor-command-1'}},
+        async getCommandStatus(){return {confirmed:true}}
+      };
+      const connected=createApp({db,provider,now:()=>current,secureCookies:false});
+      const connectedBase=await start(connected);
+      try {
+        const url=`/api/tenants/${ids.tenantA}/commands`;
+        const first=await request(connectedBase,url,{method:'POST',cookie:worker,headers:{'Idempotency-Key':'connected-command-1'},body:{deviceId:ids.deviceA,action:'open'}});
+        assert.equal(first.status,202);assert.equal(first.data.command.state,'sent');
+        const replay=await request(connectedBase,url,{method:'POST',cookie:worker,headers:{'Idempotency-Key':'connected-command-1'},body:{deviceId:ids.deviceA,action:'open'}});
+        assert.equal(replay.data.replayed,true);assert.equal(sends,1);
+        const checked=await request(connectedBase,`${url}/${first.data.command.id}`,{cookie:worker});
+        assert.equal(checked.data.command.state,'confirmed');
+      } finally {await new Promise(resolve=>connected.close(resolve))}
+    });
+    await t.test('owner can change and revoke a member’s site access',async()=>{
+      const root=`/api/tenants/${ids.tenantA}`;
+      const created=await request(base,`${root}/users`,{method:'POST',cookie:owner,body:{email:'scoped@example.test',password:pass,role:'viewer',siteIds:[ids.siteA1]}});
+      assert.equal(created.status,201);
+      const member=await login('scoped');
+      assert.deepEqual((await request(base,`${root}/sites`,{cookie:member})).data.sites.map(s=>s.id),[ids.siteA1]);
+      const updated=await request(base,`${root}/users/${created.data.id}/scope`,{method:'PUT',cookie:owner,body:{role:'worker',siteIds:[ids.siteA2]}});
+      assert.equal(updated.status,200);
+      assert.deepEqual((await request(base,`${root}/sites`,{cookie:member})).data.sites.map(s=>s.id),[ids.siteA2]);
+      const removed=await request(base,`${root}/users/${created.data.id}`,{method:'DELETE',cookie:owner});
+      assert.equal(removed.status,200);
+      assert.equal((await request(base,`${root}/sites`,{cookie:member})).status,404);
+    });
+  } finally {await new Promise(resolve=>app.close(resolve));db.close()}
+});

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#164b39">
+  <title>Mig Farm Cloud</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main id="login-screen" class="login-wrap">
+    <div class="login-brand"><span class="brand-symbol">✳</span><span><strong>Mig Farm Cloud</strong><small>منصة إدارة الزراعة الذكية</small></span></div>
+    <form id="login-form" class="login-card">
+      <p class="eyebrow">تسجيل الدخول</p>
+      <h1>مزرعتك، في مكان واحد.</h1>
+      <p>ادخل بحسابك للوصول إلى المزارع والبيوت المصرح لك بها.</p>
+      <label>البريد الإلكتروني<input name="email" type="email" autocomplete="username" required></label>
+      <label>كلمة المرور<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">دخول</button>
+      <div id="login-error" class="form-error" role="alert"></div>
+    </form>
+  </main>
+  <div id="app-screen" class="shell" hidden>
+    <aside class="sidebar">
+      <div class="logo"><span class="brand-symbol">✳</span><span><strong>Mig Farm Cloud</strong><small>منصة الزراعة الذكية</small></span></div>
+      <div class="sidebar-label">مساحة العمل</div>
+      <nav id="nav" aria-label="التنقل الرئيسي"></nav>
+      <div class="sidebar-note">حالة الأجهزة والقراءات تظهر من API الرسمي عند إضافته. الأوامر غير مفعلة بدون تأكيد المورد.</div>
+    </aside>
+    <div class="content-wrap">
+      <header class="topbar"><div><span class="eyebrow">MIG FARM CLOUD</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
+      <main id="content" class="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

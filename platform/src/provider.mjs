@@ -1,0 +1,12 @@
+export class ProviderUnavailable extends Error {
+  constructor() { super('Vendor API is not configured'); this.name = 'ProviderUnavailable'; }
+}
+
+// The vendor adapter must return accepted and confirmed as distinct states.
+// A future Xiaoma implementation will use only documented API endpoints.
+export const unconfiguredProvider = {
+  async sendCommand() { throw new ProviderUnavailable(); },
+  async getCommandStatus() { throw new ProviderUnavailable(); },
+  async fetchReadings() { throw new ProviderUnavailable(); },
+  async listDevices() { throw new ProviderUnavailable(); }
+};
