@@ -50,6 +50,7 @@ let controlMode='switch';
 function renderControlMode(){
   document.querySelectorAll('[data-control-mode]').forEach(button=>button.classList.toggle('active',button.dataset.controlMode===controlMode));
   document.getElementById('operation-list').hidden=controlMode!=='switch';
+  document.querySelector('#view-operations .section-heading').hidden=controlMode!=='switch';
   const content=document.getElementById('control-mode-content');
   if(controlMode==='switch'){content.innerHTML='<div class="panel preview-control-bar"><label><input id="select-switch-preview" type="checkbox"> تحديد الكل</label><div class="mode-row"><button type="button" data-preview-bulk="فتح">فتح</button><button type="button" data-preview-bulk="غلق">غلق</button></div></div><p class="disclaimer">هذه بطاقات مثال للوظائف التي ظهرت في حساب Xiaoma؛ حالة الأجهزة الحقيقية تحتاج API المورد.</p>';return}
   if(controlMode==='shade'){content.innerHTML='<div class="panel"><h3>Shade · البيت المحمي ١</h3><p>الجهاز الظاهر من نوع الطي والفرد. حالته هنا غير متاحة.</p><div class="mode-row"><button type="button" data-device="طي Shade">طي</button><button type="button" data-device="إيقاف Shade">إيقاف</button><button type="button" data-device="فرد Shade">فرد</button></div></div>';return}
