@@ -2,7 +2,7 @@ const $=selector=>document.querySelector(selector);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const labels={admin:'لوحة إدارة MIG Farm',overview:'لوحة العميل',sites:'المزارع والبيوت',monitoring:'القراءات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
 const roleLabels={owner:'وصول كامل للعميل',engineer:'فني',worker:'عميل',viewer:'مشاهد',support:'دعم MIG'};
-const state={me:null,tenants:[],adminCustomers:[],tenantId:null,view:'overview',siteId:'',farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
+const state={me:null,tenants:[],adminCustomers:[],tenantId:null,view:'overview',siteId:'',controlMode:'switch',selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
 let toastTimer;
 function toast(message){const node=$('#toast');node.textContent=message;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,5000)}
 async function api(path,options={}){
@@ -23,7 +23,7 @@ const owner=()=>state.me?.platformOwner===true;
 const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح';
 const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير متاح';
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
-function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.tenants=[];state.adminCustomers=[];state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -42,6 +42,7 @@ async function loadTenant(){
   const results=await Promise.all(paths.map(path=>api(scope(path))));
   for(let i=0;i<paths.length;i++)state[paths[i]]=results[i][paths[i]];
   if(!state.sites.some(s=>s.id===state.siteId))state.siteId='';
+  state.selectedDeviceIds=new Set([...state.selectedDeviceIds].filter(id=>state.devices.some(d=>d.id===id)));
   if(owner()){
     const [audit,users]=await Promise.all([api(scope('audit')),api(scope('users'))]);
     state.audit=audit.events;state.users=users.users;
@@ -79,11 +80,15 @@ function monitoring(){
   const rows=scoped(state.readings).map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(deviceName(r.device_id))}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${date(r.measured_at)}</td><td>${date(r.received_at)}</td></tr>`);
   return page('مراقبة الحساسات','وقت القياس ووقت وصول القراءة منفصلان لتمييز البيانات المتأخرة.',`<div class="toolbar">${siteSelect()}</div>${panel('القراءات',table(['البيت','الجهاز','الحساس','القراءة','وقت القياس','وقت الوصول'],rows))}`);
 }
+const controlModes={switch:{label:'فتح وغلق',actions:[['open','فتح'],['close','غلق']]},shade:{label:'طي وفرد',actions:[['collapse','طي'],['stop','إيقاف'],['expand','فرد']]},percentage:{label:'نسبة الفتح',actions:[['percentage','إرسال النسبة'],['close','غلق']]}};
+const canSend=(device,action)=>['owner','engineer','worker'].includes(myRole())&&device.connection_status==='online'&&Boolean(device.vendor_device_id)&&Array.isArray(device.capabilities)&&device.capabilities.includes(action);
+const commandLabel=action=>({open:'فتح',close:'غلق',collapse:'طي',stop:'إيقاف',expand:'فرد',percentage:'نسبة الفتح'})[action]||action;
 function control(){
-  const canControl=['owner','engineer','worker'].includes(myRole());
-  const devices=scoped(state.devices);
-  return page('التحكم بالأجهزة','الأوامر تُسجل قبل الإرسال، ثم يُعرض تأكيد الجهاز منفصلًا عن قبول الطلب.',`<div class="notice warn">لا تُرسل أوامر فعلية قبل إعداد API الرسمي، معرفات الجهاز، وقدرات الموديل. يتوقف الطلب بأمان إذا لم يتوفر الربط.</div><div class="toolbar">${siteSelect()}</div>${panel('الأجهزة',table(['البيت','الجهاز','النوع','الاتصال','آخر اتصال','الأوامر'],devices.map(d=>`<tr><td>${escapeHtml(siteName(d.site_id))}</td><td>${escapeHtml(d.name)}</td><td>${escapeHtml(d.kind)}</td><td>${badge(d.connection_status)}</td><td>${date(d.last_seen_at)}</td><td>${(Array.isArray(d.capabilities)?d.capabilities:[]).map(action=>`<button class="secondary device-action" type="button" data-command="${d.id}" data-action="${escapeHtml(action)}" ${canControl&&d.connection_status==='online'?'':'disabled'}>${escapeHtml(action)}</button>`).join(' ')||'—'}</td></tr>`)))}
-  ${panel('حالات الأوامر',table(['الجهاز','الأمر','الحالة','التوقيت'],scoped(state.commands).slice(0,20).map(c=>`<tr><td>${escapeHtml(deviceName(c.device_id))}</td><td>${escapeHtml(c.action)}</td><td>${badge(c.state)}</td><td>${date(c.created_at)}</td></tr>`)))}`);
+  const devices=scoped(state.devices),mode=controlModes[state.controlMode],selected=devices.filter(d=>state.selectedDeviceIds.has(d.id));
+  const modeTabs=Object.entries(controlModes).map(([key,item])=>`<button type="button" class="control-tab ${state.controlMode===key?'active':''}" data-control-mode="${key}" aria-pressed="${state.controlMode===key}">${item.label}</button>`).join('');
+  const bulkButtons=mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-bulk-action="${action}" ${selected.length&&selected.every(d=>canSend(d,action))?'':'disabled'}>${label}</button>`).join('');
+  const cards=devices.map(d=>`<article class="command-card"><div class="row"><label class="device-picker"><input type="checkbox" data-select-device="${d.id}" ${state.selectedDeviceIds.has(d.id)?'checked':''}> <strong>${escapeHtml(d.name)}</strong></label>${badge(d.connection_status)}</div><p class="details">${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)} · آخر اتصال: ${date(d.last_seen_at)}</p><div class="command-actions">${mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-command="${d.id}" data-action="${action}" ${canSend(d,action)?'':'disabled'}>${label}</button>`).join('')}</div><p class="details">${d.capabilities.length?'الأوامر المتاحة حسب قدرات الجهاز.':'قدرات هذا الموديل لم تُربط بعد.'}</p><button type="button" class="ghost" disabled title="بانتظار توثيق أتمتة الجهاز من المورد">ضبط الأتمتة</button></article>`).join('');
+  return page('التحكم بالأجهزة','اختر جهازك وأرسل الأمر المسموح به؛ حالة تنفيذ الجهاز تظهر في سجل الأوامر.',`<div class="notice warn">التحكم الحقيقي متوقف حتى تصل واجهة Xiaoma الرسمية وقدرات موديل الجهاز. إرسال الطلب لا يعني تأكيد التنفيذ.</div><div class="toolbar">${siteSelect()}</div><div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة مخصصة في هذا الموقع.</p>'}</div>${panel('حالات الأوامر',table(['الجهاز','الأمر','الحالة','التوقيت'],scoped(state.commands).slice(0,20).map(c=>`<tr><td>${escapeHtml(deviceName(c.device_id))}</td><td>${escapeHtml(commandLabel(c.action))}${c.value_json&&c.action==='percentage'?` · ${escapeHtml(JSON.parse(c.value_json))}%`:''}</td><td>${badge(c.state)}</td><td>${date(c.created_at)}</td></tr>`)))}`);
 }
 function alertsView(){
   return page('التنبيهات','البلاغات مرتبطة ببيت وجهاز ووقت حدوثها.',`<div class="toolbar">${siteSelect()}</div>${panel('التنبيهات',table(['البيت','البلاغ','الأهمية','الوقت','الحالة'],scoped(state.alerts).map(a=>`<tr><td>${escapeHtml(siteName(a.site_id))}</td><td>${escapeHtml(a.title)}</td><td>${escapeHtml(a.severity)}</td><td>${date(a.occurred_at)}</td><td>${a.acknowledged_at?'مقروء':myRole()==='viewer'||myRole()==='support'?'جديد':`<button class="secondary" data-ack="${a.id}" type="button">تأكيد الاطلاع</button>`}</td></tr>`)))}`);
@@ -137,13 +142,32 @@ function downloadCsv(){
   const content='\uFEFF'+rows.map(row=>row.map(value=>`"${String(value??'').replaceAll('"','""')}"`).join(',')).join('\r\n');
   const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='mig-farm-readings.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+async function sendDeviceCommands(devices,action){
+  if(!devices.length||!devices.every(device=>canSend(device,action))){toast('الأمر غير متاح لجهاز واحد أو أكثر.');return}
+  const value=action==='percentage'?Number(state.openingDegree):undefined;
+  if(action==='percentage'&&(state.openingDegree===''||!Number.isInteger(value)||value<0||value>100)){toast('أدخل نسبة فتح من 0 إلى 100.');return}
+  const description=`${commandLabel(action)}${action==='percentage'?` ${value}%`:''}`;
+  if(!window.confirm(`إرسال «${description}» إلى ${devices.length===1?`«${devices[0].name}»`:`${devices.length} أجهزة`}؟`))return;
+  let accepted=0,failed=0,unconfigured=false;
+  for(const device of devices){
+    try{await post(scope('commands'),{deviceId:device.id,action,...(value===undefined?{}:{value})},{'Idempotency-Key':crypto.randomUUID()});accepted++}
+    catch(error){failed++;if(error.message==='PROVIDER_NOT_CONFIGURED')unconfigured=true}
+  }
+  await loadTenant();
+  toast(unconfigured?'موصل Xiaoma لم يُعد بعد؛ لم يُنفذ أي أمر فعلي.':`تم تسجيل ${accepted} أمر، وتعذر ${failed}. راجع حالة تأكيد التنفيذ في السجل.`);
+}
 document.addEventListener('submit',submitForm);
+document.addEventListener('input',event=>{if(event.target.id==='opening-degree')state.openingDegree=event.target.value});
 document.addEventListener('change',async event=>{
   if(event.target.id==='tenant-select'){state.tenantId=event.target.value;state.siteId='';try{await loadTenant()}catch(error){toast(error.message)}}
-  if(event.target.id==='site-filter'){state.siteId=event.target.value;render()}
+  if(event.target.id==='site-filter'){state.siteId=event.target.value;state.selectedDeviceIds.clear();render()}
+  if(event.target.id==='select-all-devices'){state.selectedDeviceIds=event.target.checked?new Set(scoped(state.devices).map(d=>d.id)):new Set();render()}
+  if(event.target.matches('[data-select-device]')){if(event.target.checked)state.selectedDeviceIds.add(event.target.dataset.selectDevice);else state.selectedDeviceIds.delete(event.target.dataset.selectDevice);render()}
 });
 document.addEventListener('click',async event=>{
   const customer=event.target.closest('[data-open-customer]');if(customer){state.tenantId=customer.dataset.openCustomer;state.siteId='';$('#tenant-select').value=state.tenantId;await loadTenant();state.view='admin';render();return}
+  const mode=event.target.closest('[data-control-mode]');if(mode){state.controlMode=mode.dataset.controlMode;state.selectedDeviceIds.clear();render();return}
+  const bulk=event.target.closest('[data-bulk-action]');if(bulk){await sendDeviceCommands(scoped(state.devices).filter(d=>state.selectedDeviceIds.has(d.id)),bulk.dataset.bulkAction);return}
   const view=event.target.closest('[data-view]');if(view){state.view=view.dataset.view;render();$('#content').focus();return}
   const site=event.target.closest('[data-select-site]');if(site){state.siteId=site.dataset.selectSite;state.view='monitoring';render();return}
   if(event.target.closest('#export-csv')){downloadCsv();return}
@@ -155,11 +179,7 @@ document.addEventListener('click',async event=>{
   }
   const acknowledge=event.target.closest('[data-ack]');if(acknowledge){try{await post(scope(`alerts/${acknowledge.dataset.ack}/ack`),{});await loadTenant();toast('تم تسجيل الاطلاع')}catch(error){toast(error.message)}return}
   const command=event.target.closest('[data-command]');if(command){
-    const device=state.devices.find(d=>d.id===command.dataset.command);if(!device)return;
-    const action=command.dataset.action;
-    if(!window.confirm(`إرسال الأمر «${action}» إلى «${device.name}»؟`))return;
-    try{await post(scope('commands'),{deviceId:device.id,action},{'Idempotency-Key':crypto.randomUUID()});toast('سُجل الأمر. راجع حالة تأكيد الجهاز.');await loadTenant()}
-    catch(error){toast(error.message==='PROVIDER_NOT_CONFIGURED'?'موصل الجهاز غير جاهز؛ لم يُنفذ أمر فعلي.':`تعذر إرسال الأمر: ${error.message}`);await loadTenant()}
+    const device=state.devices.find(d=>d.id===command.dataset.command);if(device)await sendDeviceCommands([device],command.dataset.action);
   }
 });
 boot();
