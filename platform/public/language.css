@@ -1,0 +1,16 @@
+.language-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:5px 12px;border:1px solid #c7ded0;border-radius:7px;background:#f5faf6;color:#176c55;font:600 12px "Segoe UI",Tahoma,Arial,sans-serif;white-space:nowrap;cursor:pointer}
+.language-toggle:hover{background:#e6f3e9;border-color:#96c8a8}
+.language-toggle:focus-visible{outline:2px solid #238264;outline-offset:3px}
+html[lang="en"] main,html[lang="en"] .page-heading,html[lang="en"] .module-toolbar,html[lang="en"] dialog{direction:ltr}
+html[lang="en"] .page-heading h1,html[lang="en"] .house-card,html[lang="en"] .module-tile,html[lang="en"] .topbar-title,html[lang="en"] .hero-copy{text-align:left}
+html[lang="en"] .status-banner{border-right:0;border-left:3px solid #d8a75a}
+html[lang="en"] .hero{background-image:linear-gradient(90deg,rgba(20,63,48,.97) 0%,rgba(24,82,60,.9) 55%,rgba(24,82,60,.64) 100%),url('./assets/greenhouse.jpg')}
+html[lang="en"] .close-button{left:auto;right:0}
+html[lang="en"] .nav-item,html[lang="en"] .mobile-nav button{text-align:left}
+@media(max-width:600px){.language-toggle{padding:5px 8px;font-size:11px;min-height:30px}.topbar-actions .language-toggle{flex:none}}
+html[lang="en"] .content,html[lang="en"] .page-head,html[lang="en"] .login-card{direction:ltr;text-align:left}
+html[lang="en"] .page-head h2,html[lang="en"] .data-table th{text-align:left}
+.login-card>.language-toggle{display:flex;margin:0 0 14px auto}
+html[lang="en"] .login-card>.language-toggle{margin-left:0;margin-right:auto}
+.top-actions .language-toggle{order:-1}
+

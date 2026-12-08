@@ -17,7 +17,7 @@ const page=(title,description,body)=>`<div class="page-head"><span class="eyebro
 const panel=(title,content)=>`<section class="panel"><h3>${title}</h3>${content}</section>`;
 const table=(heads,rows)=>`<div class="table-scroll"><table class="data-table"><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.join(''):`<tr><td class="empty" colspan="${heads.length}">لا توجد بيانات متاحة بعد.</td></tr>`}</tbody></table></div>`;
 const badge=value=>`<span class="badge ${escapeHtml(value)}">${escapeHtml(({online:'متصل',offline:'غير متصل',unknown:'غير معروف',confirmed:'تأكد التنفيذ',sent:'أُرسل',submitting:'جارٍ الإرسال',failed:'فشل',unconfirmed:'غير مؤكد',expired:'انتهت المهلة'})[value]||value)}</span>`;
-const date=value=>value?new Date(value).toLocaleString('ar-EG'):'—';
+const date=value=>value?new Date(value).toLocaleString(window.migFarmLanguage?.current==='en'?'en-GB':'ar-EG'):'—';
 const myRole=()=>state.tenants.find(t=>t.id===state.tenantId)?.role;
 const owner=()=>state.me?.platformOwner===true;
 const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح';
@@ -151,7 +151,10 @@ async function sendDeviceCommands(devices,action){
   const value=action==='percentage'?Number(state.openingDegree):undefined;
   if(action==='percentage'&&(state.openingDegree===''||!Number.isInteger(value)||value<0||value>100)){toast('أدخل نسبة فتح من 0 إلى 100.');return}
   const description=`${commandLabel(action)}${action==='percentage'?` ${value}%`:''}`;
-  if(!window.confirm(`إرسال «${description}» إلى ${devices.length===1?`«${devices[0].name}»`:`${devices.length} أجهزة`}؟`))return;
+  const confirmation=window.migFarmLanguage?.current==='en'
+    ?`Send “${window.migFarmLanguage?.translate(description)??description}” to ${devices.length===1?`“${devices[0].name}”`:`${devices.length} devices` }?`
+    :`إرسال «${description}» إلى ${devices.length===1?`«${devices[0].name}»`:`${devices.length} أجهزة`}؟`;
+  if(!window.confirm(confirmation))return;
   let accepted=0,failed=0,unconfigured=false;
   for(const device of devices){
     try{await post(scope('commands'),{deviceId:device.id,action,...(value===undefined?{}:{value})},{'Idempotency-Key':crypto.randomUUID()});accepted++}
@@ -177,7 +180,9 @@ document.addEventListener('click',async event=>{
   if(event.target.closest('#export-csv')){downloadCsv();return}
   if(event.target.closest('#logout')){try{await post('/api/logout',{})}finally{showLogin()};return}
   const remove=event.target.closest('[data-remove-user]');if(remove){
-    if(!window.confirm(`سحب وصول «${remove.dataset.removeEmail}» من هذا العميل؟`))return;
+    if(!window.confirm(window.migFarmLanguage?.current==='en'
+      ?`Remove access for “${remove.dataset.removeEmail}” from this customer?`
+      :`سحب وصول «${remove.dataset.removeEmail}» من هذا العميل؟`))return;
     try{await api(scope(`users/${remove.dataset.removeUser}`),{method:'DELETE'});await loadTenant();toast('تم سحب الوصول')}
     catch(error){toast(`تعذر سحب الوصول: ${error.message}`)}return;
   }

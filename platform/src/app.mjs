@@ -19,9 +19,11 @@ const publicFiles=new Map([
   ['/controls.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'controls.css'))]],
   ['/xiaoma-theme.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'xiaoma-theme.css'))]],
   ['/refined.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'refined.css'))]],
+  ['/language.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'language.css'))]],
   ['/greenhouse.jpg', ['image/jpeg',readFileSync(join(publicDir,'greenhouse.jpg'))]],
   ['/mig-farm-logo.webp', ['image/webp',readFileSync(join(publicDir,'mig-farm-logo.webp'))]],
-  ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]]
+  ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]],
+  ['/language.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'language.js'))]]
 ]);
 
 async function bodyJson(req) {
