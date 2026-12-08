@@ -46,6 +46,7 @@ main.insertAdjacentHTML('beforeend',`
 <dialog id="site-dialog" class="module-dialog"><form method="dialog" id="site-form"><button class="close-button" value="cancel" aria-label="إغلاق">×</button><span class="eyebrow">مزرعة النخيل</span><h2>إضافة بيت محمي</h2><label>اسم البيت<input name="name" required maxlength="80" placeholder="مثل: البيت المحمي ٤"></label><div class="dialog-note">حفظ محلي للتجربة فقط. لا يتم ربط جهاز.</div><button class="primary-button" value="save">حفظ البيت</button></form></dialog>
 <dialog id="alarm-dialog" class="module-dialog"><form method="dialog" id="alarm-form"><button class="close-button" value="cancel" aria-label="إغلاق">×</button><span class="eyebrow">التنبيهات</span><h2>قاعدة تنبيه تجريبية</h2><label>اسم القاعدة<input name="name" required maxlength="80" placeholder="مثل: ارتفاع الحرارة"></label><label>الفئة<select name="category"><option value="device">انقطاع الجهاز</option><option value="sensor">خلل الحساس</option><option value="value">قيمة القراءة</option><option value="difference">الفرق بين الأجهزة</option></select></label><label>الشرط<input name="condition" required maxlength="100" placeholder="مثل: أعلى من ٣٥ °C"></label><div class="dialog-note">هذه القاعدة لا تُرسل إشعارات فعلية.</div><button class="primary-button" value="save">حفظ القاعدة</button></form></dialog>
 `);
+main.insertAdjacentHTML('beforeend','<dialog id="automation-preview-dialog" class="module-dialog"><form method="dialog"><button class="close-button" value="close" aria-label="إغلاق">×</button><h2 id="automation-preview-title">إعداد الأتمتة</h2><p>يمكن عرض شروط التشغيل والوقت والجهاز هنا بعد تأكيد مواصفات الموديل وواجهة المورد.</p><div class="dialog-note">هذه معاينة للواجهة فقط؛ لا توجد قاعدة مفعّلة ولم يُرسل أمر للجهاز.</div><button class="primary-button" value="close">إغلاق</button></form></dialog>');
 
 const titleNode=document.getElementById('page-title');
 const baseShowView=showView;
@@ -71,8 +72,8 @@ function renderControlMode(){
   document.querySelector('#view-operations .section-heading').hidden=controlMode!=='switch';
   const content=document.getElementById('control-mode-content');
   if(controlMode==='switch'){content.innerHTML='<div class="panel preview-control-bar"><label><input id="select-switch-preview" type="checkbox"> تحديد الكل</label><div class="mode-row"><button type="button" data-preview-bulk="فتح">فتح</button><button type="button" data-preview-bulk="غلق">غلق</button></div></div><p class="disclaimer">هذه بطاقات مثال للوظائف التي ظهرت في حساب Xiaoma؛ حالة الأجهزة الحقيقية تحتاج API المورد.</p>';return}
-  if(controlMode==='shade'){content.innerHTML='<div class="panel"><h3>Shade · البيت المحمي ١</h3><p>الجهاز الظاهر من نوع الطي والفرد. حالته هنا غير متاحة.</p><div class="mode-row"><button type="button" data-device="طي Shade">طي</button><button type="button" data-device="إيقاف Shade">إيقاف</button><button type="button" data-device="فرد Shade">فرد</button></div></div>';return}
-  content.innerHTML='<div class="panel"><h3>درجة الفتح</h3><p>في الحساب الذي فحصناه لم يظهر جهاز لهذا النوع من التحكم.</p><div class="mode-row"><label>درجة الفتح <input id="shade-percentage" type="number" min="0" max="100" value="100" aria-label="درجة الفتح"> ٪</label><button type="button" disabled>إرسال</button><button type="button" disabled>غلق</button></div></div>';
+  if(controlMode==='shade'){content.innerHTML='<div class="preview-shade-controls"><span>تحديد الكل</span><button type="button" data-device="طي Shade">طي</button><button type="button" data-device="إيقاف Shade">إيقاف</button><button type="button" data-device="فرد Shade">فرد</button></div><article class="preview-shade-card"><strong>Shade</strong><small>spin</small><div><span class="preview-status"><i></i>Unopened</span><button type="button" data-preview-automation="Shade">⏻ إعداد الأتمتة</button></div><button type="button" data-control-method="Shade">normal close ›</button></article>';return}
+  content.innerHTML='<div class="preview-shade-controls percentage-controls"><span>تحديد الكل</span><label>درجة الفتح <input id="shade-percentage" type="number" min="0" max="100" value="100" aria-label="درجة الفتح"> ٪</label><button type="button" disabled>إرسال</button><button type="button" disabled>غلق</button></div><p class="disclaimer">لا يظهر جهاز من هذا النوع في الحساب المرجعي؛ إرسال الأمر غير متاح حتى تتحدد قدرة الموديل.</p>';
 }
 renderControlMode();
 document.getElementById('control-modes').addEventListener('click',event=>{const button=event.target.closest('[data-control-mode]');if(button){controlMode=button.dataset.controlMode;renderControlMode()}});
@@ -81,6 +82,10 @@ document.addEventListener('change',event=>{
   if(event.target.name==='close-method')document.querySelectorAll('[data-close-fields]').forEach(fields=>fields.hidden=fields.dataset.closeFields!==event.target.value);
 });
 document.addEventListener('click',event=>{
+  const expand=event.target.closest('[data-preview-expand]');
+  if(expand){const card=expand.closest('.preview-operation'),actions=card.querySelector('.preview-card-actions');actions.hidden=!actions.hidden;expand.setAttribute('aria-expanded',String(!actions.hidden));expand.textContent=actions.hidden?'عرض أوامر الجهاز':'إخفاء أوامر الجهاز';return}
+  const automation=event.target.closest('[data-preview-automation]');
+  if(automation){document.getElementById('automation-preview-title').textContent='إعداد أتمتة '+automation.dataset.previewAutomation;document.getElementById('automation-preview-dialog').showModal();return}
   const method=event.target.closest('[data-control-method]');
   if(method){document.getElementById('control-method-title').textContent='طريقة إغلاق '+method.dataset.controlMethod;document.getElementById('control-method-dialog').showModal();return}
   const bulk=event.target.closest('[data-preview-bulk]');
