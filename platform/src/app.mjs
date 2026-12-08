@@ -47,6 +47,9 @@ function membershipFor(db,tenantId,userId,now) {
   if (!membership || (membership.expires_at && membership.expires_at<=iso(now))) return null;
   return membership;
 }
+function isPlatformOwner(db,userId) {
+  return Boolean(db.prepare('SELECT 1 FROM platform_owners WHERE user_id=?').get(userId));
+}
 function visibleSiteIds(db,tenantId,userId,role) {
   if (role==='owner'||role==='support') return db.prepare('SELECT id FROM sites WHERE tenant_id=?').all(tenantId).map(row=>row.id);
   return db.prepare('SELECT sites.id FROM sites JOIN user_sites ON user_sites.site_id=sites.id AND user_sites.tenant_id=sites.tenant_id WHERE sites.tenant_id=? AND user_sites.user_id=?').all(tenantId,userId).map(row=>row.id);
@@ -94,13 +97,14 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
 
       const user=sessionUser(db,req,now());
       if (!user) return error(res,401,'AUTH_REQUIRED');
+      const platformOwner=isPlatformOwner(db,user.id);
       if (req.method==='POST'&&path==='/api/logout') {
         db.prepare('DELETE FROM sessions WHERE token_hash=?').run(user.token_hash);
         return json(res,200,{ok:true},{'Set-Cookie':cookie('',secureCookies,0)});
       }
       if (req.method==='GET'&&path==='/api/me') {
         const memberships=db.prepare('SELECT tenant_id,role,expires_at FROM memberships WHERE user_id=?').all(user.id).filter(m=>!m.expires_at||m.expires_at>iso(now()));
-        return json(res,200,{id:user.id,email:user.email,memberships});
+        return json(res,200,{id:user.id,email:user.email,platformOwner,memberships});
       }
       if (req.method==='POST'&&path==='/api/me/password') {
         const body=await bodyJson(req),record=db.prepare('SELECT password_hash FROM users WHERE id=?').get(user.id);
@@ -111,20 +115,63 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         return json(res,200,{ok:true});
       }
       if (req.method==='GET'&&path==='/api/tenants') {
-        const rows=db.prepare('SELECT tenants.id,tenants.name,memberships.role FROM tenants JOIN memberships ON memberships.tenant_id=tenants.id WHERE memberships.user_id=? AND (memberships.expires_at IS NULL OR memberships.expires_at>?)').all(user.id,iso(now()));
+        const rows=platformOwner
+          ? db.prepare("SELECT id,name,'owner' AS role FROM tenants ORDER BY name").all()
+          : db.prepare('SELECT tenants.id,tenants.name,memberships.role FROM tenants JOIN memberships ON memberships.tenant_id=tenants.id WHERE memberships.user_id=? AND (memberships.expires_at IS NULL OR memberships.expires_at>?)').all(user.id,iso(now()));
         return json(res,200,{tenants:rows});
+      }
+
+      if (path.startsWith('/api/admin/')) {
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
+        if (req.method==='GET'&&path==='/api/admin/customers') {
+          const customers=db.prepare(`SELECT tenants.id,tenants.name,tenants.created_at,
+            (SELECT COUNT(*) FROM devices WHERE devices.tenant_id=tenants.id) AS device_count,
+            (SELECT COUNT(*) FROM memberships WHERE memberships.tenant_id=tenants.id AND memberships.role<>'support') AS user_count
+            FROM tenants ORDER BY tenants.created_at DESC`).all();
+          return json(res,200,{customers});
+        }
+        if (req.method==='POST'&&path==='/api/admin/customers') {
+          const body=await bodyJson(req),name=clean(body.name),email=clean(body.email).toLowerCase();
+          if (!name||name.length>120||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error(res,400,'INVALID_CUSTOMER');
+          if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) return error(res,409,'USER_EXISTS');
+          let hashed;try{hashed=hashPassword(body.password)}catch{return error(res,400,'WEAK_PASSWORD')}
+          const tenantId=uid(),userId=uid(),farmId=uid(),siteId=uid(),timestamp=iso(now());
+          db.exec('BEGIN');try {
+            db.prepare('INSERT INTO tenants (id,name,created_at) VALUES (?,?,?)').run(tenantId,name,timestamp);
+            db.prepare('INSERT INTO users (id,email,password_hash,created_at) VALUES (?,?,?,?)').run(userId,email,hashed,timestamp);
+            db.prepare("INSERT INTO memberships (tenant_id,user_id,role) VALUES (?,?,'worker')").run(tenantId,userId);
+            db.prepare('INSERT INTO farms (id,tenant_id,name,created_at) VALUES (?,?,?,?)').run(farmId,tenantId,name,timestamp);
+            db.prepare('INSERT INTO sites (id,tenant_id,farm_id,name,created_at) VALUES (?,?,?,?,?)').run(siteId,tenantId,farmId,'الموقع الرئيسي',timestamp);
+            db.prepare('INSERT INTO user_sites (tenant_id,user_id,site_id) VALUES (?,?,?)').run(tenantId,userId,siteId);
+            audit(db,tenantId,user.id,'customer.create','tenant',tenantId,{email,name},now());
+            db.exec('COMMIT');
+          }catch(cause){db.exec('ROLLBACK');throw cause}
+          return json(res,201,{tenantId,userId,siteId,email,name});
+        }
+        if (req.method==='POST'&&path==='/api/admin/devices') {
+          const body=await bodyJson(req),tenantId=clean(body.tenantId),siteId=clean(body.siteId),name=clean(body.name),kind=clean(body.kind),vendorDeviceId=clean(body.vendorDeviceId);
+          if (!name||name.length>120||!kind||kind.length>80||vendorDeviceId.length>120) return error(res,400,'INVALID_DEVICE');
+          if (!db.prepare('SELECT 1 FROM sites WHERE tenant_id=? AND id=?').get(tenantId,siteId)) return error(res,404,'SITE_NOT_FOUND');
+          if (vendorDeviceId&&db.prepare('SELECT 1 FROM devices WHERE vendor_device_id=?').get(vendorDeviceId)) return error(res,409,'DEVICE_ALREADY_ASSIGNED');
+          const id=uid(),timestamp=iso(now());
+          db.prepare('INSERT INTO devices (id,tenant_id,site_id,name,kind,vendor_device_id,created_at) VALUES (?,?,?,?,?,?,?)').run(id,tenantId,siteId,name,kind,vendorDeviceId||null,timestamp);
+          audit(db,tenantId,user.id,'device.assign','device',id,{name,kind,siteId},now());
+          return json(res,201,{id,tenantId,siteId,name,kind});
+        }
+        return error(res,404,'NOT_FOUND');
       }
 
       const match=path.match(/^\/api\/tenants\/([a-f0-9]{32})(?:\/(.*))?$/);
       if (!match) return error(res,404,'NOT_FOUND');
       const tenantId=match[1],resource=match[2]||'';
-      const membership=membershipFor(db,tenantId,user.id,now());
+      const membership=platformOwner&&db.prepare('SELECT 1 FROM tenants WHERE id=?').get(tenantId)
+        ? {role:'owner'} : membershipFor(db,tenantId,user.id,now());
       if (!membership) return error(res,404,'NOT_FOUND');
       const siteIds=visibleSiteIds(db,tenantId,user.id,membership.role);
 
       if (req.method==='GET'&&resource==='farms') {
         let rows=db.prepare('SELECT id,name,created_at FROM farms WHERE tenant_id=? ORDER BY name').all(tenantId);
-        if (membership.role!=='owner'&&membership.role!=='support') rows=rows.filter(f=>siteIds.some(id=>db.prepare('SELECT 1 FROM sites WHERE id=? AND farm_id=? AND tenant_id=?').get(id,f.id,tenantId)));
+        if (!platformOwner&&membership.role!=='support') rows=rows.filter(f=>siteIds.some(id=>db.prepare('SELECT 1 FROM sites WHERE id=? AND farm_id=? AND tenant_id=?').get(id,f.id,tenantId)));
         return json(res,200,{farms:rows});
       }
       if (req.method==='GET'&&resource==='sites') {
@@ -208,17 +255,17 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         return json(res,200,{command});
       }
       if (req.method==='GET'&&resource==='audit') {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         return json(res,200,{events:db.prepare('SELECT * FROM audit_events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100').all(tenantId)});
       }
       if (req.method==='POST'&&resource==='farms') {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const name=clean((await bodyJson(req)).name);if (!name||name.length>120) return error(res,400,'INVALID_NAME');
         const id=uid();db.prepare('INSERT INTO farms (id,tenant_id,name,created_at) VALUES (?,?,?,?)').run(id,tenantId,name,iso(now()));
         audit(db,tenantId,user.id,'farm.create','farm',id,{name},now());return json(res,201,{id,name});
       }
       if (req.method==='POST'&&resource==='sites') {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const body=await bodyJson(req),name=clean(body.name),farmId=clean(body.farmId);
         if (!name||name.length>120) return error(res,400,'INVALID_NAME');
         if (!db.prepare('SELECT id FROM farms WHERE tenant_id=? AND id=?').get(tenantId,farmId)) return error(res,404,'FARM_NOT_FOUND');
@@ -226,14 +273,14 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         audit(db,tenantId,user.id,'site.create','site',id,{name,farmId},now());return json(res,201,{id,name,farmId});
       }
       if (req.method==='GET'&&resource==='users') {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const rows=db.prepare('SELECT users.id,users.email,memberships.role,memberships.expires_at FROM memberships JOIN users ON users.id=memberships.user_id WHERE memberships.tenant_id=? ORDER BY users.email').all(tenantId);
         return json(res,200,{users:rows.map(row=>({...row,siteIds:db.prepare('SELECT site_id FROM user_sites WHERE tenant_id=? AND user_id=?').all(tenantId,row.id).map(item=>item.site_id)}))});
       }
       if (req.method==='POST'&&resource==='users') {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const body=await bodyJson(req),email=clean(body.email).toLowerCase(),role=clean(body.role);
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!roles.has(role)||role==='support') return error(res,400,'INVALID_USER');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!roles.has(role)||role==='support'||role==='owner') return error(res,400,'INVALID_USER');
         let hashed;try{hashed=hashPassword(body.password)}catch{return error(res,400,'WEAK_PASSWORD')}
         const existing=db.prepare('SELECT id FROM users WHERE email=?').get(email);
         if (existing) return error(res,409,'USER_EXISTS');
@@ -250,12 +297,12 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         return json(res,201,{id,email,role});
       }
       if (req.method==='PUT'&&/^users\/[a-f0-9]{32}\/scope$/.test(resource)) {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const targetId=resource.split('/')[1],target=db.prepare('SELECT role FROM memberships WHERE tenant_id=? AND user_id=?').get(tenantId,targetId);
         if (!target||target.role==='support') return error(res,404,'NOT_FOUND');
         if (targetId===user.id) return error(res,409,'CANNOT_CHANGE_OWN_SCOPE');
         const body=await bodyJson(req),role=clean(body.role),requested=body.siteIds;
-        if (!roles.has(role)||role==='support'||!Array.isArray(requested)||requested.some(id=>typeof id!=='string')||new Set(requested).size!==requested.length) return error(res,400,'INVALID_SCOPE');
+        if (!roles.has(role)||role==='support'||role==='owner'||!Array.isArray(requested)||requested.some(id=>typeof id!=='string')||new Set(requested).size!==requested.length) return error(res,400,'INVALID_SCOPE');
         if (requested.some(id=>!db.prepare('SELECT id FROM sites WHERE tenant_id=? AND id=?').get(tenantId,id))) return error(res,400,'INVALID_SCOPE');
         db.exec('BEGIN');try {
           db.prepare('UPDATE memberships SET role=? WHERE tenant_id=? AND user_id=?').run(role,tenantId,targetId);
@@ -266,7 +313,7 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         return json(res,200,{ok:true});
       }
       if (req.method==='DELETE'&&/^users\/[a-f0-9]{32}$/.test(resource)) {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const targetId=resource.split('/')[1];
         if (targetId===user.id) return error(res,409,'CANNOT_REMOVE_SELF');
         const target=db.prepare('SELECT role FROM memberships WHERE tenant_id=? AND user_id=?').get(tenantId,targetId);
@@ -276,7 +323,7 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         return json(res,200,{ok:true});
       }
       if (req.method==='POST'&&resource==='support-grants') {
-        if (membership.role!=='owner') return error(res,403,'FORBIDDEN');
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
         const body=await bodyJson(req),email=clean(body.email).toLowerCase(),minutes=Number(body.minutes);
         if (!Number.isInteger(minutes)||minutes<1||minutes>1440) return error(res,400,'INVALID_DURATION');
         const support=db.prepare('SELECT id FROM users WHERE email=?').get(email);if (!support) return error(res,404,'USER_NOT_FOUND');
