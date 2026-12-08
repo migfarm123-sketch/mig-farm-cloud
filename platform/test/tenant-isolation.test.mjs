@@ -21,9 +21,10 @@ async function request(base,path,{method='GET',cookie,body,headers={}}={}) {
 
 test('tenant and site scopes, roles, command lifecycle, support expiry',async t=>{
   const db=openDatabase(),ids={};let current=Date.parse(at);
-  for(const name of ['tenantA','tenantB','ownerA','ownerB','viewerA','workerA','support','farmA','farmB','siteA1','siteA2','siteB','deviceA','deviceB','readingA','readingB']) ids[name]=uid();
+  for(const name of ['tenantA','tenantB','admin','ownerA','ownerB','viewerA','workerA','support','farmA','farmB','siteA1','siteA2','siteB','deviceA','deviceB','readingA','readingB']) ids[name]=uid();
   for(const name of ['tenantA','tenantB']) insert(db,'tenants',{id:ids[name],name,created_at:at});
-  for(const name of ['ownerA','ownerB','viewerA','workerA','support']) insert(db,'users',{id:ids[name],email:`${name.toLowerCase()}@example.test`,password_hash:hashPassword(pass),created_at:at});
+  for(const name of ['admin','ownerA','ownerB','viewerA','workerA','support']) insert(db,'users',{id:ids[name],email:`${name.toLowerCase()}@example.test`,password_hash:hashPassword(pass),created_at:at});
+  insert(db,'platform_owners',{user_id:ids.admin,created_at:at});
   for(const [tenant,user,role] of [['tenantA','ownerA','owner'],['tenantB','ownerB','owner'],['tenantA','viewerA','viewer'],['tenantA','workerA','worker']]) insert(db,'memberships',{tenant_id:ids[tenant],user_id:ids[user],role});
   insert(db,'farms',{id:ids.farmA,tenant_id:ids.tenantA,name:'Farm A',created_at:at});
   insert(db,'farms',{id:ids.farmB,tenant_id:ids.tenantB,name:'Farm B',created_at:at});
@@ -42,7 +43,34 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
       assert.match(await response.text(),/Mig Farm Cloud/);
     });
     const login=async name=>(await request(base,'/api/login',{method:'POST',body:{email:`${name.toLowerCase()}@example.test`,password:pass}})).cookie;
-    const viewer=await login('viewerA'),worker=await login('workerA'),owner=await login('ownerA'),support=await login('support');
+    const viewer=await login('viewerA'),worker=await login('workerA'),owner=await login('admin'),customerOwner=await login('ownerA'),support=await login('support');
+    await t.test('only MIG platform owner can manage customers and devices',async()=>{
+      assert.equal((await request(base,'/api/admin/customers',{cookie:customerOwner})).status,403);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/users`,{cookie:customerOwner})).status,403);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/farms`,{method:'POST',cookie:customerOwner,body:{name:'No access'}})).status,403);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/audit`,{cookie:customerOwner})).status,403);
+      assert.equal((await request(base,'/api/me',{cookie:owner})).data.platformOwner,true);
+      assert.equal((await request(base,'/api/me',{cookie:customerOwner})).data.platformOwner,false);
+      assert.equal((await request(base,'/api/tenants',{cookie:owner})).data.tenants.length,2);
+      assert.equal((await request(base,'/api/tenants',{cookie:customerOwner})).data.tenants.length,1);
+    });
+    await t.test('customer account sees only assigned device and readings',async()=>{
+      const created=await request(base,'/api/admin/customers',{method:'POST',cookie:owner,body:{name:'New Customer',email:'newcustomer@example.test',password:pass}});
+      assert.equal(created.status,201);
+      const {tenantId,siteId}=created.data;
+      const assigned=await request(base,'/api/admin/devices',{method:'POST',cookie:owner,body:{tenantId,siteId,name:'Customer Controller',kind:'pending-model',vendorDeviceId:'unique-serial-1'}});
+      assert.equal(assigned.status,201);
+      const duplicate=await request(base,'/api/admin/devices',{method:'POST',cookie:owner,body:{tenantId:ids.tenantA,siteId:ids.siteA1,name:'Duplicate',kind:'pending-model',vendorDeviceId:'unique-serial-1'}});
+      assert.equal(duplicate.status,409);
+      insert(db,'sensor_readings',{id:uid(),tenant_id:tenantId,site_id:siteId,device_id:assigned.data.id,channel:'temperature',value:28,unit:'C',measured_at:at,received_at:at});
+      const customer=(await request(base,'/api/login',{method:'POST',body:{email:'newcustomer@example.test',password:pass}})).cookie;
+      assert.deepEqual((await request(base,'/api/tenants',{cookie:customer})).data.tenants.map(t=>t.id),[tenantId]);
+      assert.deepEqual((await request(base,`/api/tenants/${tenantId}/devices`,{cookie:customer})).data.devices.map(d=>d.id),[assigned.data.id]);
+      assert.equal((await request(base,`/api/tenants/${tenantId}/readings`,{cookie:customer})).data.readings.length,1);
+      assert.equal((await request(base,`/api/tenants/${ids.tenantA}/devices`,{cookie:customer})).status,404);
+      assert.equal((await request(base,`/api/tenants/${tenantId}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'pending-command'},body:{deviceId:assigned.data.id,action:'open'}})).status,409);
+      assert.equal((await request(base,`/api/tenants/${tenantId}/users`,{cookie:customer})).status,403);
+    });
     await t.test('viewer sees only assigned site and no other tenant',async()=>{
       const sites=await request(base,`/api/tenants/${ids.tenantA}/sites`,{cookie:viewer});
       assert.deepEqual(sites.data.sites.map(x=>x.id),[ids.siteA1]);
