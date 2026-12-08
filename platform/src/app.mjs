@@ -17,6 +17,8 @@ const publicFiles=new Map([
   ['/', ['text/html; charset=utf-8',readFileSync(join(publicDir,'index.html'))]],
   ['/app.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'app.css'))]],
   ['/controls.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'controls.css'))]],
+  ['/xiaoma-theme.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'xiaoma-theme.css'))]],
+  ['/greenhouse.jpg', ['image/jpeg',readFileSync(join(publicDir,'greenhouse.jpg'))]],
   ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]]
 ]);
 
@@ -344,3 +346,4 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
     }
   });
 }
+

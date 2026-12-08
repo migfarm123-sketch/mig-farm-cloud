@@ -3,12 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#123d31">
+  <meta name="theme-color" content="#61bef4">
   <meta name="description" content="Mig Farm Cloud — واجهة تجريبية لإدارة البيوت المحمية ومراقبة قراءاتها.">
   <title>Mig Farm Cloud | مزرعتي</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./modules.css">
   <link rel="stylesheet" href="./control-preview.css?v=20261208-1">
+  <link rel="stylesheet" href="./xiaoma-theme.css?v=20261208-2">
   <script src="./app.js?v=20261208-1" defer></script>
   <script src="./modules.js?v=20261208-1" defer></script>
 </head>
@@ -30,9 +31,10 @@
 
     <div class="main-wrap">
       <header class="topbar">
-        <div class="topbar-title"><span class="eyebrow">MIG FARM CLOUD</span><strong id="page-title">مزرعتي</strong></div>
-        <div class="topbar-actions"><span class="connection-pill"><span class="connection-dot"></span>بيانات توضيحية</span><div class="avatar" aria-label="حساب تجريبي">MF</div></div>
+        <div class="topbar-title"><span class="menu-glyph" aria-hidden="true">☰</span><span class="breadcrumb-home">⌂ الرئيسية</span><span class="breadcrumb-separator">/</span><strong id="page-title">مزرعتي</strong></div>
+        <div class="topbar-actions"><div class="avatar" aria-label="حساب تجريبي">MF</div><span class="account-name">MIG Farm</span><span class="project-name">مشروع تجريبي</span><span class="connection-pill"><span class="connection-dot"></span>بيانات توضيحية</span></div>
       </header>
+      <div class="page-tabs" aria-label="الصفحات المفتوحة"><span class="tab-chevron">‹</span><button class="page-tab active" type="button" data-view="overview">● <span id="active-tab-title">مزرعتي</span></button><span class="tab-spacer"></span><span class="tab-chevron">›</span></div>
 
       <main id="main-content">
         <section class="view active" id="view-overview" aria-labelledby="overview-title">
@@ -77,3 +79,4 @@
   <dialog id="command-dialog"><form method="dialog"><button class="close-button" aria-label="إغلاق" value="close">×</button><span class="eyebrow">مسار الأمر</span><h2 id="dialog-title">تشغيل الجهاز</h2><p>في النسخة المتصلة، يظهر للمستخدم أولًا أن الطلب أُرسل، ثم يؤكد الجهاز التنفيذ أو يتعذر التأكيد. تنتهي صلاحية الطلب عند انقطاع الاتصال حتى لا ينفذ متأخرًا.</p><ol><li>إرسال الطلب</li><li>انتظار تأكيد الجهاز</li><li>تسجيل النتيجة واسم المنفذ</li></ol><div class="dialog-note">هذه معاينة للتجربة؛ لم يُرسل أي أمر.</div><button class="primary-button" value="close">فهمت</button></form></dialog>
 </body>
 </html>
+

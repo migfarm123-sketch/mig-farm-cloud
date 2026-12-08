@@ -34,6 +34,7 @@ function showView(view){
   });
   const titles={overview:'مزرعتي',operations:'التشغيل',alerts:'التنبيهات',history:'السجل',customers:'إدارة العملاء'};
   byId('page-title').textContent=titles[view];
+  byId('active-tab-title').textContent=titles[view];
   document.title='Mig Farm Cloud | '+titles[view];
   window.scrollTo({top:0,behavior:'instant'});
 }
@@ -70,3 +71,4 @@ byId('show-history').addEventListener('click',()=>showView('history'));
 byId('alert-filter').addEventListener('change',renderAlerts);
 byId('history-filter').addEventListener('change',renderHistory);
 renderHouses();renderReadings();renderOperations();renderAlerts();renderHistory();
+

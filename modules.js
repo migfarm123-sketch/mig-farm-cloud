@@ -19,6 +19,13 @@ const sideGroup=document.createElement('div');
 sideGroup.innerHTML=`<div class="side-label extra-label">الوحدات</div><nav class="side-nav extra-nav">${moduleNav.map(([id,title,icon])=>`<button class="nav-item" data-view="${id}" type="button"><span class="nav-icon">${icon}</span>${title}</button>`).join('')}</nav>`;
 sidebar.insertBefore(sideGroup,sideFoot);
 sideFoot.classList.add('compact-foot');
+// Match the vendor's navigation hierarchy while keeping Mig Farm ownership.
+const primaryNav=sidebar.querySelector('.side-nav');
+const navNames={overview:'الرئيسية',sites:'إدارة البيوت',operations:'نظام التحكم',monitoring:'نظام المراقبة',outdoor:'الأجهزة الخارجية',video:'كاميرات المراقبة','alarm-rules':'إعداد التنبيهات',alerts:'سجل التنبيهات','history-detail':'البيانات التاريخية',sim:'شرائح الاتصال',led:'شاشات LED',connections:'اتصال الأجهزة','crop-growth':'نمو المحصول',customers:'إدارة العملاء',history:'سجل العمليات'};
+const navOrder=['overview','sites','operations','monitoring','outdoor','video','alarm-rules','alerts','history-detail','sim','led','connections','crop-growth','customers','history'];
+for(const id of navOrder){const button=sidebar.querySelector(`.nav-item[data-view="${id}"]`);if(button){button.childNodes.forEach(node=>{if(node.nodeType===Node.TEXT_NODE)node.textContent=navNames[id]});primaryNav.append(button)}}
+sidebar.querySelectorAll('.side-label,.extra-nav').forEach(node=>node.remove());
+sideGroup.remove();
 const mobileMore=document.querySelector('.mobile-nav [data-view="customers"]');
 mobileMore.dataset.view='more';mobileMore.innerHTML='<span>☷</span>المزيد';
 
@@ -42,10 +49,21 @@ main.insertAdjacentHTML('beforeend',`
 
 const titleNode=document.getElementById('page-title');
 const baseShowView=showView;
-showView=function(view){baseShowView(view);if(moduleTitle[view]||view==='more'){titleNode.textContent=moduleTitle[view]||'المزيد';document.title='Mig Farm Cloud | '+titleNode.textContent}};
+showView=function(view){baseShowView(view);if(moduleTitle[view]||view==='more'){titleNode.textContent=moduleTitle[view]||'المزيد';document.getElementById('active-tab-title').textContent=titleNode.textContent;document.title='Mig Farm Cloud | '+titleNode.textContent}};
 
 const operationNotice=document.querySelector('#view-operations .notice');
 operationNotice.insertAdjacentHTML('afterend','<div class="segment-tabs control-modes" id="control-modes"><button type="button" data-control-mode="switch" class="active">مفاتيح التشغيل</button><button type="button" data-control-mode="shade">فتح وطي التظليل</button><button type="button" data-control-mode="percentage">نسبة الفتح</button></div><div class="control-mode-content" id="control-mode-content"></div>');
+const controlSection=document.getElementById('view-operations');
+const controlLayout=document.createElement('div');
+controlLayout.className='control-layout';
+controlLayout.innerHTML='<aside class="control-site-filter"><div class="control-site-title">قائمة البيوت</div><label><input type="checkbox" id="all-control-sites"> تحديد الكل</label><div class="control-site-options"></div></aside><div class="control-work"></div>';
+controlSection.querySelector('.page-heading').after(controlLayout);
+const controlWork=controlLayout.querySelector('.control-work');
+for(const selector of ['#control-modes','#control-mode-content','.section-heading','#operation-list'])controlWork.append(controlSection.querySelector(selector));
+controlSection.append(operationNotice);
+function renderControlSites(){controlLayout.querySelector('.control-site-options').innerHTML=houseData.map((h,i)=>`<label><input type="checkbox" name="control-site" value="${safe(h.id)}" ${i===0?'checked':''}> ${safe(h.name)}</label>`).join('')}
+renderControlSites();
+document.getElementById('all-control-sites').addEventListener('change',event=>controlLayout.querySelectorAll('[name="control-site"]').forEach(input=>input.checked=event.target.checked));
 let controlMode='switch';
 function renderControlMode(){
   document.querySelectorAll('[data-control-mode]').forEach(button=>button.classList.toggle('active',button.dataset.controlMode===controlMode));
@@ -107,3 +125,4 @@ document.getElementById('monitor-site').addEventListener('change',renderMonitor)
 document.getElementById('detail-site').addEventListener('change',renderDetailedHistory);
 document.getElementById('site-dialog').addEventListener('close',event=>{if(event.target.returnValue!=='save')return;const form=document.getElementById('site-form');if(!form.reportValidity())return;const name=form.elements.name.value.trim();if(!name)return;const record={id:'custom-'+Date.now().toString(36),name,subtitle:'مزرعة النخيل'};houseData.push({...record,readings:null,sample:null,status:'بانتظار الربط',statusClass:'gray'});siteRecords.push(record);storeDemo('mig-extra-sites',siteRecords);renderSites();renderHouses();for(const id of ['monitor-site','detail-site'])populateSiteSelect(id);form.reset()});
 document.getElementById('alarm-dialog').addEventListener('close',event=>{if(event.target.returnValue!=='save')return;const form=document.getElementById('alarm-form');if(!form.reportValidity())return;alarmRules.push({name:form.elements.name.value.trim(),category:form.elements.category.value,condition:form.elements.condition.value.trim(),site:houseData[0].name});storeDemo('mig-alarm-rules',alarmRules);alarmTab=form.elements.category.value;renderAlarmRules();form.reset()});
+

@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#164b39">
+  <meta name="theme-color" content="#61bef4">
   <title>Mig Farm Cloud</title>
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/controls.css">
+  <link rel="stylesheet" href="/xiaoma-theme.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -30,10 +31,12 @@
       <div class="sidebar-note">حالة الأجهزة والقراءات تظهر من API الرسمي عند إضافته. الأوامر غير مفعلة بدون تأكيد المورد.</div>
     </aside>
     <div class="content-wrap">
-      <header class="topbar"><div><span class="eyebrow">MIG FARM CLOUD</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
+      <header class="topbar"><div class="topbar-crumb"><span class="menu-glyph" aria-hidden="true">☰</span><span>⌂ الرئيسية</span><span>/</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
+      <div class="page-tabs" aria-label="الصفحة المفتوحة"><span>‹</span><div class="page-tab">● <span id="current-tab-title">مزرعتي</span></div><span>›</span></div>
       <main id="content" class="content" tabindex="-1"></main>
     </div>
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
+
