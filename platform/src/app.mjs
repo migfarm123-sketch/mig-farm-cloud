@@ -16,6 +16,7 @@ const publicDir=join(dirname(fileURLToPath(import.meta.url)),'..','public');
 const publicFiles=new Map([
   ['/', ['text/html; charset=utf-8',readFileSync(join(publicDir,'index.html'))]],
   ['/app.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'app.css'))]],
+  ['/controls.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'controls.css'))]],
   ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]]
 ]);
 
@@ -214,6 +215,7 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
         if (device.connection_status!=='online'||!device.vendor_device_id) return error(res,409,'DEVICE_UNAVAILABLE');
         if (!JSON.parse(device.capabilities).includes(action)) return error(res,400,'UNSUPPORTED_ACTION');
+        if (action==='percentage'&&(!Number.isInteger(body.value)||body.value<0||body.value>100)) return error(res,400,'INVALID_PERCENTAGE');
         const valueJson=body.value===undefined?null:JSON.stringify(body.value);
         if (valueJson?.length>2048) return error(res,400,'VALUE_TOO_LARGE');
         const timestamp=now(),expiresAt=iso(timestamp+30000),id=uid();
