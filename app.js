@@ -50,7 +50,8 @@ function renderReadings(){
   byId('chart-empty').hidden=!!h.sample;
   byId('device-summary').innerHTML=h.sample?devices.slice(0,4).map(d=>`<div class="device-row"><span class="device-row-icon">${d.icon}</span><div><strong>${d.name}</strong><small>${d.kind}</small></div><span class="status-tag gray">حالة غير متاحة</span></div>`).join(''):'<p class="empty-copy">لم تُربط أجهزة بهذا البيت في المثال.</p>';
 }
-function renderOperations(){byId('operation-list').innerHTML=devices.map(d=>`<article class="operation-card"><span class="device-row-icon">${d.icon}</span><div><h3>${d.name}</h3><p>${d.kind} · البيت المحمي ١</p></div><button type="button" data-device="${d.name}">مسار الأمر</button></article>`).join('')}
+const switchPreviewDevices=['Cooling Pad','Pump','Fan 1','Fan 2','Fan 3'];
+function renderOperations(){byId('operation-list').innerHTML=switchPreviewDevices.map((name,index)=>`<article class="operation-card preview-operation"><label class="preview-device-name"><input type="checkbox" data-preview-switch="${index}"> <span class="device-row-icon">${index===0?'▥':index===1?'◈':'❋'}</span><span><strong>${name}</strong><small>البيت المحمي ١ · الحالة غير متاحة</small></span></label><div class="preview-device-actions"><button type="button" data-device="فتح ${name}">فتح</button><button type="button" data-device="غلق ${name}">غلق</button><button type="button" class="secondary-button" data-control-method="${name}">طريقة الإغلاق</button></div></article>`).join('')}
 function renderAlerts(){
   const filter=byId('alert-filter').value;
   const shown=alerts.filter(a=>filter==='all'||(filter==='read')===readAlerts.has(a.id));
