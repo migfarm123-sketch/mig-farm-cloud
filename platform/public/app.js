@@ -1,8 +1,8 @@
 const $=selector=>document.querySelector(selector);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const labels={overview:'مزرعتي',sites:'المزارع والبيوت',monitoring:'مراقبة الحساسات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
-const roleLabels={owner:'المالك',engineer:'فني',worker:'عامل',viewer:'مشاهد',support:'دعم MIG'};
-const state={me:null,tenants:[],tenantId:null,view:'overview',siteId:'',farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
+const labels={admin:'لوحة إدارة MIG Farm',overview:'لوحة العميل',sites:'المزارع والبيوت',monitoring:'القراءات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
+const roleLabels={owner:'وصول كامل للعميل',engineer:'فني',worker:'عميل',viewer:'مشاهد',support:'دعم MIG'};
+const state={me:null,tenants:[],adminCustomers:[],tenantId:null,view:'overview',siteId:'',farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
 let toastTimer;
 function toast(message){const node=$('#toast');node.textContent=message;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,5000)}
 async function api(path,options={}){
@@ -19,21 +19,23 @@ const table=(heads,rows)=>`<div class="table-scroll"><table class="data-table"><
 const badge=value=>`<span class="badge ${escapeHtml(value)}">${escapeHtml(({online:'متصل',offline:'غير متصل',unknown:'غير معروف',confirmed:'تأكد التنفيذ',sent:'أُرسل',submitting:'جارٍ الإرسال',failed:'فشل',unconfirmed:'غير مؤكد',expired:'انتهت المهلة'})[value]||value)}</span>`;
 const date=value=>value?new Date(value).toLocaleString('ar-EG'):'—';
 const myRole=()=>state.tenants.find(t=>t.id===state.tenantId)?.role;
-const owner=()=>myRole()==='owner';
+const owner=()=>state.me?.platformOwner===true;
 const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح';
 const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير متاح';
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
-function showLogin(){state.me=null;$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.tenants=[];state.adminCustomers=[];state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
-  try{state.me=await api('/api/me');showApp();await loadTenants()}catch{showLogin()}
+  try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
 }
 async function loadTenants(){
   const result=await api('/api/tenants');state.tenants=result.tenants;
+  if(owner())state.adminCustomers=(await api('/api/admin/customers')).customers;
   if(!state.tenants.some(t=>t.id===state.tenantId))state.tenantId=state.tenants[0]?.id||null;
-  $('#tenant-select').innerHTML=state.tenants.map(t=>`<option value="${t.id}">${escapeHtml(t.name)} · ${roleLabels[t.role]}</option>`).join('');
+  $('#tenant-select').innerHTML=state.tenants.map(t=>`<option value="${t.id}">${escapeHtml(t.name)} · MIG Farm</option>`).join('');
   $('#tenant-select').value=state.tenantId||'';
-  if(state.tenantId)await loadTenant();else {$('#nav').innerHTML='';$('#content').innerHTML=page('لا توجد مساحة عمل','لم تُمنح لهذا الحساب صلاحية على أي عميل.','')}
+  $('#tenant-select').hidden=!owner()||state.tenants.length===0;
+  if(state.tenantId)await loadTenant();else if(owner())render();else {$('#nav').innerHTML='';$('#content').innerHTML=page('لا توجد أجهزة مخصصة لك','تواصل مع إدارة MIG Farm لإضافة جهازك إلى حسابك.','')}
 }
 async function loadTenant(){
   const paths=['farms','sites','devices','readings','alerts','commands'];
@@ -47,17 +49,26 @@ async function loadTenant(){
   render();
 }
 function nav(){
-  $('#nav').innerHTML=Object.entries(labels).filter(([key])=>key!=='users'||owner()).map(([key,title])=>`<button type="button" data-view="${key}" class="${state.view===key?'active':''}">${title}</button>`).join('');
+  const customerViews=new Set(['overview','monitoring','control','alerts','history','profile']);
+  $('#nav').innerHTML=Object.entries(labels).filter(([key])=>owner()?true:customerViews.has(key)).map(([key,title])=>`<button type="button" data-view="${key}" class="${state.view===key?'active':''}">${title}</button>`).join('');
 }
 function siteSelect(){return `<select id="site-filter" aria-label="تصفية حسب البيت"><option value="">كل البيوت المصرح بها</option>${state.sites.map(site=>`<option value="${site.id}" ${site.id===state.siteId?'selected':''}>${escapeHtml(site.name)}</option>`).join('')}</select>`}
 function freshness(reading){if(!reading)return 'لا توجد قراءة';const age=Date.now()-Date.parse(reading.measured_at);return age>60*60*1000?`قديمة · ${date(reading.measured_at)}`:`${date(reading.measured_at)}`}
 function overview(){
   const latest=scoped(state.readings)[0];
-  return page('مزرعتي','ملخص العميل الحالي. كل الأرقام تأتي من قاعدة البيانات الخاصة بمساحة العمل.',
-    `<div class="notice warn">${latest?'راجع توقيت كل قراءة قبل اتخاذ قرار تشغيل.':'لا توجد بيانات أجهزة حقيقية بعد. يمكن إعداد المزارع والبيوت والمستخدمين الآن.'}</div><div class="grid">
-    <div class="card"><small>المزارع</small><strong>${state.farms.length}</strong></div><div class="card"><small>البيوت المتاحة</small><strong>${state.sites.length}</strong></div><div class="card"><small>الأجهزة</small><strong>${state.devices.length}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
+  return page('أجهزتي وقراءاتي','القراءات والأوامر الخاصة بالأجهزة المسجلة على حسابك فقط.',
+    `<div class="notice warn">${latest?'راجع توقيت كل قراءة قبل اتخاذ قرار تشغيل.':'بانتظار وصول قراءات جهازك بعد ربط API الرسمي.'}</div><div class="grid">
+    <div class="card"><small>أجهزتي</small><strong>${state.devices.length}</strong></div><div class="card"><small>القراءات المسجلة</small><strong>${state.readings.length}</strong></div><div class="card"><small>الأجهزة المتصلة</small><strong>${state.devices.filter(d=>d.connection_status==='online').length}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
     ${panel('آخر قراءة',latest?`<div class="row"><strong>${escapeHtml(latest.channel)}: ${escapeHtml(latest.value)} ${escapeHtml(latest.unit)}</strong><span class="details">${freshness(latest)}</span></div><p class="details">${escapeHtml(siteName(latest.site_id))} · وصولها: ${date(latest.received_at)}</p>`:'<p class="details">بانتظار ربط الجهاز والحساس.</p>')}
-    ${panel('البيوت',state.sites.length?`<div class="grid">${state.sites.map(s=>`<div class="card site-card"><small>${escapeHtml(state.farms.find(f=>f.id===s.farm_id)?.name||'مزرعة')}</small><strong>${escapeHtml(s.name)}</strong><button class="secondary" type="button" data-select-site="${s.id}">عرض البيت</button></div>`).join('')}</div>`:'<p class="details">لم تُنشأ بيوت بعد.</p>')}`);
+    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>${badge(d.connection_status)}</p><button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
+}
+function adminView(){
+  const customerRows=state.adminCustomers.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${c.user_count}</td><td>${c.device_count}</td><td><button class="secondary" type="button" data-open-customer="${c.id}">فتح العميل</button></td></tr>`);
+  return page('لوحة إدارة MIG Farm','إدارة العملاء وربط الأجهزة بحساباتهم. كل عميل يدخل إلى بياناته فقط.',
+    `<div class="grid"><div class="card"><small>العملاء</small><strong>${state.adminCustomers.length}</strong></div><div class="card"><small>الأجهزة المسجلة</small><strong>${state.adminCustomers.reduce((n,c)=>n+c.device_count,0)}</strong></div></div>
+    ${panel('العملاء',table(['العميل','الحسابات','الأجهزة','الإجراء'],customerRows))}
+    ${panel('إضافة عميل بعد البيع',`<form id="customer-form" class="form-grid"><label>اسم العميل أو المزرعة<input name="name" required maxlength="120"></label><label>بريد العميل<input type="email" name="email" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" autocomplete="new-password" required></label><div class="actions"><button class="primary">إنشاء حساب العميل</button></div></form>`)}
+    ${state.tenantId?panel(`تخصيص جهاز إلى ${escapeHtml(state.tenants.find(t=>t.id===state.tenantId)?.name||'العميل')}`,`<form id="device-form" class="form-grid"><label>اسم الجهاز<input name="name" required maxlength="120"></label><label>النوع أو الموديل<input name="kind" required maxlength="80"></label><label>معرف الجهاز لدى المورد، إن وجد<input name="vendorDeviceId" maxlength="120"></label><label>الموقع<select name="siteId" required>${state.sites.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></label><div class="actions"><button class="primary">تخصيص الجهاز</button></div></form><p class="details">إضافة الجهاز لا تفعّل الاتصال أو الأوامر حتى يصل توثيق API الرسمي.</p>`):''}`);
 }
 function sitesView(){
   const farms=table(['المزرعة','البيوت'],state.farms.map(f=>`<tr><td>${escapeHtml(f.name)}</td><td>${state.sites.filter(s=>s.farm_id===f.id).length}</td></tr>`));
@@ -84,21 +95,27 @@ function historyView(){
 }
 function usersView(){
   if(!owner())return page('المستخدمون','لا توجد صلاحية لهذه الصفحة.','');
-  const members=state.users.map(member=>`<section class="panel"><div class="row"><div><strong>${escapeHtml(member.email)}</strong><p class="details">${roleLabels[member.role]||member.role}${member.expires_at?` · ينتهي ${date(member.expires_at)}`:''}</p></div>${member.id===state.me.id?'<span class="badge">حسابك</span>':`<button class="ghost" type="button" data-remove-user="${member.id}" data-remove-email="${escapeHtml(member.email)}">سحب الوصول</button>`}</div>${member.id===state.me.id||member.role==='support'?'':`<form data-user-scope="${member.id}"><div class="form-grid"><label>الدور<select name="role">${['viewer','worker','engineer','owner'].map(role=>`<option value="${role}" ${role===member.role?'selected':''}>${roleLabels[role]}</option>`).join('')}</select></label></div><div class="check-grid">${state.sites.map(site=>`<label><input type="checkbox" name="siteIds" value="${site.id}" ${member.siteIds.includes(site.id)?'checked':''}> ${escapeHtml(site.name)}</label>`).join('')}</div><div class="actions"><button class="secondary">حفظ الصلاحيات</button></div></form>`}</section>`).join('');
-  return page('المستخدمون والصلاحيات','أنشئ حسابًا وحدد دوره والبيوت التي يراها. دخول الدعم محدود بمدة ويسجل في التدقيق.',panel('أعضاء العميل',members||'<p class="details">لا توجد حسابات.</p>')+panel('إضافة مستخدم',`<form id="user-form"><div class="form-grid"><label>البريد الإلكتروني<input type="email" name="email" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" required></label><label>الدور<select name="role"><option value="viewer">مشاهد</option><option value="worker">عامل</option><option value="engineer">فني</option><option value="owner">مالك</option></select></label></div><h4>البيوت المتاحة</h4><div class="check-grid">${state.sites.map(s=>`<label><input type="checkbox" name="siteIds" value="${s.id}"> ${escapeHtml(s.name)}</label>`).join('')||'أنشئ بيتًا أولًا.'}</div><div class="actions"><button class="primary">إنشاء الحساب</button></div></form>`)+panel('إذن دعم مؤقت',`<form id="support-form" class="form-grid"><label>بريد موظف الدعم المسجل<input type="email" name="email" required></label><label>المدة بالدقائق<input type="number" name="minutes" min="1" max="1440" value="30" required></label><div class="actions"><button class="secondary">منح الوصول</button></div></form>`));
+  const members=state.users.map(member=>`<section class="panel"><div class="row"><div><strong>${escapeHtml(member.email)}</strong><p class="details">${roleLabels[member.role]||member.role}${member.expires_at?` · ينتهي ${date(member.expires_at)}`:''}</p></div>${member.id===state.me.id?'<span class="badge">حسابك</span>':`<button class="ghost" type="button" data-remove-user="${member.id}" data-remove-email="${escapeHtml(member.email)}">سحب الوصول</button>`}</div>${member.id===state.me.id||member.role==='support'?'':`<form data-user-scope="${member.id}"><div class="form-grid"><label>الدور<select name="role">${['viewer','worker','engineer'].map(role=>`<option value="${role}" ${role===member.role?'selected':''}>${roleLabels[role]}</option>`).join('')}</select></label></div><div class="check-grid">${state.sites.map(site=>`<label><input type="checkbox" name="siteIds" value="${site.id}" ${member.siteIds.includes(site.id)?'checked':''}> ${escapeHtml(site.name)}</label>`).join('')}</div><div class="actions"><button class="secondary">حفظ الصلاحيات</button></div></form>`}</section>`).join('');
+  return page('المستخدمون والصلاحيات','أنشئ حسابًا وحدد دوره والبيوت التي يراها. دخول الدعم محدود بمدة ويسجل في التدقيق.',panel('أعضاء العميل',members||'<p class="details">لا توجد حسابات.</p>')+panel('إضافة مستخدم',`<form id="user-form"><div class="form-grid"><label>البريد الإلكتروني<input type="email" name="email" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" required></label><label>الدور<select name="role"><option value="viewer">مشاهد</option><option value="worker">عميل</option><option value="engineer">فني</option></select></label></div><h4>البيوت المتاحة</h4><div class="check-grid">${state.sites.map(s=>`<label><input type="checkbox" name="siteIds" value="${s.id}"> ${escapeHtml(s.name)}</label>`).join('')||'أنشئ بيتًا أولًا.'}</div><div class="actions"><button class="primary">إنشاء الحساب</button></div></form>`)+panel('إذن دعم مؤقت',`<form id="support-form" class="form-grid"><label>بريد موظف الدعم المسجل<input type="email" name="email" required></label><label>المدة بالدقائق<input type="number" name="minutes" min="1" max="1440" value="30" required></label><div class="actions"><button class="secondary">منح الوصول</button></div></form>`));
 }
 function equipment(){return page('الأجهزة الخارجية','الري، رصد الآفات، محطة الطقس، رطوبة التربة، ومراقبة الشتلات.',`<div class="notice">تُفعّل الوحدات بحسب موديل الجهاز وقنواته بعد وصول توثيق Xiaoma.</div><div class="grid">${['نظام الري','رصد الآفات','محطة الطقس','رطوبة التربة','مراقبة الشتلات'].map(name=>`<div class="card"><small>بانتظار الربط</small><strong>${name}</strong></div>`).join('')}</div>`)}
 function media(){return page('الكاميرات ونمو المحصول','الفيديو المباشر، تحريك الكاميرا، وصور تتبع نمو المحصول تعتمد على قدرات أجهزة التصوير.',panel('الكاميرات','<p class="details">لا توجد كاميرات مرتبطة.</p>')+panel('نمو المحصول','<p class="details">لا توجد إطارات أو فيديو نمو مرتبط.</p>'))}
 function integration(){return page('الربط والتشخيص','نقطة جمع الجهاز والبيت، ومعرفة حالة الاتصال والقدرات التي يسمح بها الموديل.',`<div class="notice warn">موصل Xiaoma غير مُعد حتى يصل توثيق API وأرقام الموديلات. لا توجد نقاط نهاية مفترضة.</div>${panel('الأجهزة المسجلة',table(['البيت','الاسم','النوع','معرف المورد','الاتصال','آخر اتصال'],state.devices.map(d=>`<tr><td>${escapeHtml(siteName(d.site_id))}</td><td>${escapeHtml(d.name)}</td><td>${escapeHtml(d.kind)}</td><td>${escapeHtml(d.vendor_device_id||'—')}</td><td>${badge(d.connection_status)}</td><td>${date(d.last_seen_at)}</td></tr>`)))}${panel('وحدات قيد التجهيز','<p class="details">قواعد التنبيه الأربع، سجل الأتمتة، شرائح الاتصال، محرر LED، وتصدير البيانات ستتصل بوظائف المورد بعد التحقق من الدعم الفعلي لكل موديل.</p>')}`)}
 function profile(){return page('حسابي','غيّر كلمة المرور الأولية بعد أول دخول، واحتفظ بها في مكان آمن.',panel('تغيير كلمة المرور',`<form id="password-form" class="form-grid"><label>كلمة المرور الحالية<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>كلمة المرور الجديدة<input name="newPassword" type="password" autocomplete="new-password" minlength="12" required></label><div class="actions"><button class="primary">تحديث كلمة المرور</button></div></form>`))}
-const views={overview,sites:sitesView,monitoring,control,alerts:alertsView,history:historyView,users:usersView,equipment,media,integration,profile};
-function render(){nav();$('#page-title').textContent=labels[state.view];$('#content').innerHTML=views[state.view]();}
+const views={admin:adminView,overview,sites:sitesView,monitoring,control,alerts:alertsView,history:historyView,users:usersView,equipment,media,integration,profile};
+function render(){if(!owner()&&!new Set(['overview','monitoring','control','alerts','history','profile']).has(state.view))state.view='overview';nav();$('#page-title').textContent=labels[state.view];$('#content').innerHTML=views[state.view]();}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 async function submitForm(event){
   event.preventDefault();const form=event.target;
   try{
     if(form.id==='login-form'){
-      const credentials=formData(form);await post('/api/login',credentials);$('#login-error').textContent='';form.reset();state.me=await api('/api/me');showApp();await loadTenants();return;
+      const credentials=formData(form);await post('/api/login',credentials);$('#login-error').textContent='';form.reset();state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants();return;
+    }
+    if(form.id==='customer-form'){
+      await post('/api/admin/customers',formData(form));toast('تم إنشاء حساب العميل. أرسل بيانات الدخول له بطريقة آمنة.');form.reset();state.view='admin';await loadTenants();return;
+    }
+    if(form.id==='device-form'){
+      await post('/api/admin/devices',{...formData(form),tenantId:state.tenantId});toast('تم تخصيص الجهاز للعميل.');form.reset();await loadTenants();return;
     }
     if(form.id==='farm-form'){await post(scope('farms'),formData(form));toast('تمت إضافة المزرعة');}
     if(form.id==='site-form'){await post(scope('sites'),formData(form));toast('تمت إضافة البيت');}
@@ -126,6 +143,7 @@ document.addEventListener('change',async event=>{
   if(event.target.id==='site-filter'){state.siteId=event.target.value;render()}
 });
 document.addEventListener('click',async event=>{
+  const customer=event.target.closest('[data-open-customer]');if(customer){state.tenantId=customer.dataset.openCustomer;state.siteId='';$('#tenant-select').value=state.tenantId;await loadTenant();state.view='admin';render();return}
   const view=event.target.closest('[data-view]');if(view){state.view=view.dataset.view;render();$('#content').focus();return}
   const site=event.target.closest('[data-select-site]');if(site){state.siteId=site.dataset.selectSite;state.view='monitoring';render();return}
   if(event.target.closest('#export-csv')){downloadCsv();return}
