@@ -41,6 +41,9 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
       assert.equal(response.status,200);
       assert.match(response.headers.get('content-security-policy'),/script-src 'self'/);
       assert.match(await response.text(),/Mig Farm Cloud/);
+      const controls=await fetch(base+'/controls.css');
+      assert.equal(controls.status,200);
+      assert.match(await controls.text(),/control-tabs/);
     });
     const login=async name=>(await request(base,'/api/login',{method:'POST',body:{email:`${name.toLowerCase()}@example.test`,password:pass}})).cookie;
     const viewer=await login('viewerA'),worker=await login('workerA'),owner=await login('admin'),customerOwner=await login('ownerA'),support=await login('support');
@@ -86,6 +89,13 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
       const second=await request(base,url,{method:'POST',cookie:worker,headers:{'Idempotency-Key':'command-1'},body});
       assert.equal(second.status,200);assert.equal(second.data.replayed,true);assert.equal(second.data.command.state,'failed');
       assert.equal(db.prepare('SELECT count(*) AS n FROM commands').get().n,1);
+    });
+    await t.test('opening percentage is validated before reaching the provider',async()=>{
+      db.prepare('UPDATE devices SET capabilities=? WHERE id=?').run('["open","close","percentage"]',ids.deviceA);
+      const url=`/api/tenants/${ids.tenantA}/commands`;
+      const invalid=await request(base,url,{method:'POST',cookie:worker,headers:{'Idempotency-Key':'invalid-percent'},body:{deviceId:ids.deviceA,action:'percentage',value:101}});
+      assert.equal(invalid.status,400);
+      assert.equal(invalid.data.error,'INVALID_PERCENTAGE');
     });
     await t.test('support is granted a bounded window and expires',async()=>{
       assert.equal((await request(base,`/api/tenants/${ids.tenantA}/sites`,{cookie:support})).status,404);
