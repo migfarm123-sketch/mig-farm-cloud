@@ -1,0 +1,56 @@
+/* Mig Farm visual system, shared with the public preview. */
+:root{font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#203f35;background:#f5f7f5;font-size:15px}
+body{background:#f5f7f5;color:#203f35}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #238264;outline-offset:3px}
+.login-wrap{background:linear-gradient(140deg,#edf5ed,#f8faf8)}
+.login-card{border-radius:12px;border-color:#e1e9e3;box-shadow:0 15px 50px #173d2a12}
+.login-card h1{color:#244a3a}
+.login-card input,.form-grid input,.form-grid select,select:not(.top-actions select){border-color:#d8e5db;border-radius:7px;color:#203f35}
+.login-brand-caption{color:#52735e}
+.eyebrow{color:#5c8b6a}
+.primary{background:#176c55;border-radius:7px}.primary:hover{background:#125c47}
+.secondary,.ghost{color:#176c55;border-color:#bdd9c6;border-radius:7px}
+.sidebar{background:#174c3c;color:#e4efe9}
+.logo{height:94px;background:#fff;border-bottom:1px solid #e5ece7}
+.logo .brand-logo{width:214px}
+.sidebar nav button{height:50px;color:#e3eee8;border-left:3px solid transparent}
+.sidebar nav button.active,.sidebar nav button:hover{background:#ffffff21;border-left-color:#f6bd5c;color:#fff;font-weight:600}
+.sidebar-note{border-color:#ffffff38;color:#cfe7d8}
+.content-wrap{background:#f5f7f5}
+.topbar{height:68px;min-height:68px;background:#fff;border-bottom:1px solid #e1e9e3;color:#203f35;padding:0 25px}
+.topbar-crumb h1{color:#203f35;font-size:16px}
+.topbar-crumb>span{color:#527064}
+.top-actions{color:#557466}
+.top-actions select{background:#edf5ef;color:#2a5f49;border-radius:7px}
+.top-actions .ghost{background:#edf5ef;color:#176c55;border-radius:7px}
+.page-tabs{display:none}
+.content{padding:0 25px 70px}
+.page-head{background:#fff;border-color:#e1e9e3;margin:0 -25px 20px;padding:16px 25px;direction:rtl}
+.page-head h2{color:#244a3a;text-align:right;font-size:18px;font-weight:700}
+.notice{background:#edf5ef;border-color:#d5e6d9;color:#275341;border-radius:8px}
+.notice.warn{background:#fffaf0;border-color:#f0dfbd;color:#77592b}
+.card,.panel{border:1px solid #e1e9e3;border-radius:11px;box-shadow:0 4px 18px #1746340e}
+.card small,.details{color:#71877a}
+.card strong,.panel h3{color:#244a3a}
+.badge{border-radius:6px}
+.data-table th{background:#eaf2ec;color:#335d44}
+.data-table td{border-color:#e8eee9}
+.data-table tr:nth-child(even){background:#fafcfa}
+.site-visual{border-radius:10px;overflow:hidden}
+.site-visual span{color:#244a3a}
+.toolbar select{border-color:#d8e5db}
+.control-tab{border-radius:7px;border-color:#dbe7df;color:#516d5d}
+.control-tab.active{background:#e8f3eb;color:#176c55;border-color:#b8d9c2;font-weight:650}
+.control-tabs{gap:5px}
+.control-toolbar>.device-picker{background:#668276;border-radius:7px}
+.device-picker input{accent-color:#217757}
+.command-card{border:1px solid #dce7de;border-top:3px solid #65aa7c;border-radius:10px;box-shadow:0 4px 18px #1746340e}
+.command-card .row{border-color:#deeadf}
+.command-card strong{color:#176c55}
+.command-button{background:#2d986a;border-radius:7px}
+.command-button.close,.command-button.stop{background:#cb6970}
+.command-button.expand{background:#e6a34b}
+.command-button:disabled{background:#b9c9bf}
+.toast{background:#176c55;border-radius:7px}
+@media(max-width:760px){.topbar{height:auto;min-height:62px;padding:8px 14px}.content{padding:0 16px 50px}.page-head{margin:0 -16px 16px;padding:13px 16px}}
+
