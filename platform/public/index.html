@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#61bef4">
   <title>Mig Farm Cloud</title>
+  <link rel="icon" type="image/webp" href="/mig-farm-logo.webp">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/controls.css">
   <link rel="stylesheet" href="/xiaoma-theme.css">
@@ -12,7 +13,7 @@
 </head>
 <body>
   <main id="login-screen" class="login-wrap">
-    <div class="login-brand"><span class="brand-symbol">✳</span><span><strong>Mig Farm Cloud</strong><small>منصة إدارة الزراعة الذكية</small></span></div>
+    <div class="login-brand"><img class="login-brand-logo" src="/mig-farm-logo.webp" alt="Mig Farm"><span class="login-brand-caption">منصة إدارة الزراعة الذكية</span></div>
     <form id="login-form" class="login-card">
       <p class="eyebrow">تسجيل الدخول</p>
       <h1>مزرعتك، في مكان واحد.</h1>
@@ -25,13 +26,13 @@
   </main>
   <div id="app-screen" class="shell" hidden>
     <aside class="sidebar">
-      <div class="logo"><span class="brand-symbol">✳</span><span><strong>Mig Farm Cloud</strong><small>منصة الزراعة الذكية</small></span></div>
+      <div class="logo"><img class="brand-logo" src="/mig-farm-logo.webp" alt="Mig Farm"></div>
       <div class="sidebar-label">مساحة العمل</div>
       <nav id="nav" aria-label="التنقل الرئيسي"></nav>
       <div class="sidebar-note">حالة الأجهزة والقراءات تظهر من API الرسمي عند إضافته. الأوامر غير مفعلة بدون تأكيد المورد.</div>
     </aside>
     <div class="content-wrap">
-      <header class="topbar"><div class="topbar-crumb"><span class="menu-glyph" aria-hidden="true">☰</span><span>⌂ الرئيسية</span><span>/</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
+      <header class="topbar"><div class="topbar-crumb"><img class="mobile-brand-logo" src="/mig-farm-logo.webp" alt="Mig Farm"><span class="menu-glyph" aria-hidden="true">☰</span><span>⌂ الرئيسية</span><span>/</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
       <div class="page-tabs" aria-label="الصفحة المفتوحة"><span>‹</span><div class="page-tab">● <span id="current-tab-title">مزرعتي</span></div><span>›</span></div>
       <main id="content" class="content" tabindex="-1"></main>
     </div>

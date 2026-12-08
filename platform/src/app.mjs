@@ -19,6 +19,7 @@ const publicFiles=new Map([
   ['/controls.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'controls.css'))]],
   ['/xiaoma-theme.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'xiaoma-theme.css'))]],
   ['/greenhouse.jpg', ['image/jpeg',readFileSync(join(publicDir,'greenhouse.jpg'))]],
+  ['/mig-farm-logo.webp', ['image/webp',readFileSync(join(publicDir,'mig-farm-logo.webp'))]],
   ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]]
 ]);
 

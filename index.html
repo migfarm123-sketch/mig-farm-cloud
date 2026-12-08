@@ -6,17 +6,18 @@
   <meta name="theme-color" content="#61bef4">
   <meta name="description" content="Mig Farm Cloud — واجهة تجريبية لإدارة البيوت المحمية ومراقبة قراءاتها.">
   <title>Mig Farm Cloud | مزرعتي</title>
+  <link rel="icon" type="image/webp" href="./assets/mig-farm-logo.webp">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./modules.css">
   <link rel="stylesheet" href="./control-preview.css?v=20261208-1">
-  <link rel="stylesheet" href="./xiaoma-theme.css?v=20261208-3">
+  <link rel="stylesheet" href="./xiaoma-theme.css?v=20261208-logo">
   <script src="./app.js?v=20261208-3" defer></script>
   <script src="./modules.js?v=20261208-3" defer></script>
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar" aria-label="التنقل الرئيسي">
-      <div class="brand"><span class="brand-icon" aria-hidden="true">✳</span><span><strong>MIG Farm Cloud</strong><small>منصة الزراعة الذكية</small></span></div>
+      <div class="brand"><img class="brand-logo" src="./assets/mig-farm-logo.webp" alt="Mig Farm"></div>
       <div class="side-label">مساحة العمل</div>
       <nav class="side-nav">
         <button class="nav-item active" data-view="overview" aria-current="page"><span class="nav-icon">▦</span>مزرعتي</button>
@@ -31,7 +32,7 @@
 
     <div class="main-wrap">
       <header class="topbar">
-        <div class="topbar-title"><span class="menu-glyph" aria-hidden="true">☰</span><span class="breadcrumb-home">⌂ الرئيسية</span><span class="breadcrumb-separator">/</span><strong id="page-title">مزرعتي</strong></div>
+        <div class="topbar-title"><img class="mobile-brand-logo" src="./assets/mig-farm-logo.webp" alt="Mig Farm"><span class="menu-glyph" aria-hidden="true">☰</span><span class="breadcrumb-home">⌂ الرئيسية</span><span class="breadcrumb-separator">/</span><strong id="page-title">مزرعتي</strong></div>
         <div class="topbar-actions"><div class="avatar" aria-label="حساب تجريبي">MF</div><span class="account-name">MIG Farm</span><span class="project-name">مشروع تجريبي</span><span class="connection-pill"><span class="connection-dot"></span>بيانات توضيحية</span></div>
       </header>
       <div class="page-tabs" aria-label="الصفحات المفتوحة"><span class="tab-chevron">‹</span><button class="page-tab active" type="button" data-view="overview">● <span id="active-tab-title">مزرعتي</span></button><span class="tab-spacer"></span><span class="tab-chevron">›</span></div>

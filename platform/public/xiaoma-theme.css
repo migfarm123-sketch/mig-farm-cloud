@@ -7,6 +7,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .login-wrap{background:linear-gradient(135deg,#e3f5ff,#f5f7f9)}
 .login-card{border-radius:4px;border-color:#dcdee2;box-shadow:0 2px 14px #243b4a1c}
 .login-card h1{color:#515a6e}
+.login-brand{display:flex;flex-direction:column;justify-content:center;gap:0;text-align:center}
+.login-brand-logo{display:block;width:260px;height:145px;object-fit:contain}
+.login-brand-caption{color:#515a6e;font-size:13px;margin-top:-7px}
 .login-card p:not(.eyebrow){color:#808695}
 .login-card input,.form-grid input,.form-grid select,select:not(.top-actions select){border-color:#dcdee2;border-radius:3px;color:#515a6e}
 .eyebrow{color:#2d8cf0;letter-spacing:0}
@@ -16,6 +19,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .shell{grid-template-columns:256px minmax(0,1fr);direction:ltr}
 .sidebar{background:#61bef4;color:#fff;padding:0;scrollbar-color:#b7e3fb transparent;scrollbar-width:thin}
 .logo{height:90px;padding:12px 15px;direction:ltr}
+.logo{padding:0;justify-content:center;overflow:hidden}
+.brand-logo{display:block;width:205px;height:auto;flex:none}
+.mobile-brand-logo{display:none}
 .logo strong{font-size:22px;color:#fff;line-height:1.05}
 .logo small{color:#fff;font-size:11px}
 .sidebar-label{display:none}
@@ -74,6 +80,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .command-button:disabled{background:#b8c8d2;color:#fff}
 .command-card .ghost{font-size:11px;padding:5px 7px}
 @media(max-width:760px){.shell{display:block}.sidebar{padding:8px 10px}.sidebar nav{display:flex;overflow:auto}.sidebar nav button{width:auto;min-width:max-content;height:38px;padding:0 10px}.topbar{height:auto;min-height:54px;padding:8px 12px}.page-tabs{display:none}.content{padding:0 12px 50px}.page-head{margin:0 -12px 14px;padding:10px 20px}.command-grid{gap:12px}.command-card{width:calc(50% - 6px)}}
+@media(max-width:760px){.mobile-brand-logo{display:block;width:100px;height:54px;object-fit:contain}.menu-glyph{display:none}}
 @media(max-width:1450px){.site-visual-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.site-visual{width:100%}}
 @media(max-width:1000px){.site-visual-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){.command-card{width:100%}.top-actions #user-email{display:none}}

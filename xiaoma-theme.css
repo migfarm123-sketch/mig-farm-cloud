@@ -10,6 +10,9 @@ p{color:#808695}
 .app-shell{grid-template-columns:256px minmax(0,1fr);direction:ltr}
 .sidebar{background:#61bef4;color:#fff;padding:0;overflow-y:auto;scrollbar-color:#b7e3fb transparent;scrollbar-width:thin}
 .brand{height:90px;flex:none;gap:10px;padding:11px 15px 16px;direction:ltr;justify-content:flex-start}
+.brand{padding:0;justify-content:center;overflow:hidden}
+.brand-logo{display:block;width:205px;height:auto;flex:none}
+.mobile-brand-logo{display:none}
 .brand-icon{width:41px;height:41px;border-radius:50%;background:linear-gradient(145deg,#0088d2,#b7d751);color:#fff;font-size:27px;box-shadow:none}
 .brand strong{font-size:22px;color:#fff;letter-spacing:-.02em;white-space:normal;line-height:1.05}
 .brand small{color:#fff;font-size:11px;font-weight:400}
@@ -179,6 +182,8 @@ dialog{border-radius:3px}dialog::backdrop{background:#0006;backdrop-filter:none}
 @media(max-width:1050px){.site-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:1050px){.control-layout{grid-template-columns:190px minmax(0,1fr)}.control-work .preview-control-bar{gap:18px}.control-work .preview-control-bar .mode-row button{min-width:85px}}
 @media(max-width:850px){.app-shell{display:block}.topbar{height:54px;padding:0 12px}.page-tabs{display:none}main{padding:0 12px 90px}.page-heading{margin:0 -12px 14px;padding:10px 20px}.account-name,.project-name{display:none}.topbar-title{gap:6px}.topbar-title strong,.breadcrumb-home{font-size:12px}.mobile-nav{border-color:#dcdee2}.mobile-nav button.active{color:#2d8cf0}.site-grid{margin:14px 0}.operation-list{gap:12px}.operation-card.preview-operation{width:calc(50% - 6px)}}
+@media(max-width:850px){.mobile-brand-logo{display:block;width:100px;height:54px;object-fit:contain}.menu-glyph{display:none}}
 @media(max-width:850px){.control-layout{grid-template-columns:1fr;min-height:0;gap:12px}.control-site-filter{min-height:0}.control-site-options{display:flex;overflow:auto;padding:4px 0}.control-site-filter label{padding:6px 10px}.control-work .preview-control-bar{gap:12px;flex-wrap:wrap}}
 @media(max-width:600px){.site-grid{grid-template-columns:1fr}.site-card{height:200px}.operation-card.preview-operation{width:100%}.module-two-col{display:block}.module-two-col>.panel{min-height:180px;margin-bottom:10px}.hero{border-radius:0;padding:20px;min-height:170px}.hero h1{font-size:22px}.hero-art{display:none}.connection-pill{display:none}}
+@media(max-width:600px){.breadcrumb-home,.breadcrumb-separator{display:none}}
 
