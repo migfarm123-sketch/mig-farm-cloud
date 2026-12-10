@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { uid, newToken, tokenHash, verifyPassword, hashPassword, parseCookies } from './security.mjs';
 import { ProviderUnavailable, unconfiguredProvider } from './provider.mjs';
+import { XiaomaApiError } from './xiaoma-provider.mjs';
 
 const roles = new Set(['owner','engineer','worker','viewer','support']);
 const controlRoles = new Set(['owner','engineer','worker']);
@@ -130,6 +131,14 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
 
       if (path.startsWith('/api/admin/')) {
         if (!platformOwner) return error(res,403,'FORBIDDEN');
+        if (req.method==='GET'&&path==='/api/admin/vendor/devices') {
+          try { return json(res,200,{devices:await provider.listDevices()}); }
+          catch (cause) {
+            if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+            if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+            throw cause;
+          }
+        }
         if (req.method==='GET'&&path==='/api/admin/customers') {
           const customers=db.prepare(`SELECT tenants.id,tenants.name,tenants.created_at,
             (SELECT COUNT(*) FROM devices WHERE devices.tenant_id=tenants.id) AS device_count,
@@ -192,6 +201,23 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       if (req.method==='GET'&&resource==='readings') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
         return json(res,200,{readings:permittedRows(db,'sensor_readings',tenantId,ids,'measured_at')});
+      }
+      if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/live$/.test(resource)) {
+        const deviceId=resource.split('/')[1];
+        const device=db.prepare('SELECT id,site_id,vendor_device_id FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
+        if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
+        if (!device.vendor_device_id) return error(res,409,'DEVICE_NOT_LINKED');
+        try {
+          const [readings,connection]=await Promise.all([
+            provider.fetchReadings({vendorDeviceId:device.vendor_device_id}),
+            provider.getOnlineStatus({mac:device.vendor_device_id})
+          ]);
+          return json(res,200,{deviceId,readings,connection});
+        } catch (cause) {
+          if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+          throw cause;
+        }
       }
       if (req.method==='GET'&&resource==='alerts') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
@@ -350,4 +376,3 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
     }
   });
 }
-

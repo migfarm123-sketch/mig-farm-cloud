@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ProviderUnavailable } from '../src/provider.mjs';
+import { createXiaomaProvider, buildXiaomaControlPayload, XiaomaApiError } from '../src/xiaoma-provider.mjs';
+
+test('documented read calls use a cached token and never send a control command',async()=>{
+  const calls=[];
+  const fetchImpl=async(url,options)=>{
+    const path=new URL(url).pathname;
+    calls.push({path,method:options.method,headers:options.headers,body:JSON.parse(options.body)});
+    const payload={
+      '/v6/access_token/get':{token:'test-token'},
+      '/v6/device_chunk/all':[{mac:'010203040506071',address:'1',class_num:'A000001',method:'2',data_class:'temperature',name:'Sensor',unit:'℃'}],
+      '/v6/device_chunk/end_data/one':{data:[{mac:'010203040506071',address:'1',data_class:'temperature',number:'24.5',time:'2026-12-10 10:00:00'}]},
+      '/v6/device_chunk/online':{mac:'010203040506071',is_online:1,online_time:'2026-12-10 10:00:00'}
+    }[path];
+    assert.notEqual(payload,undefined);
+    return {ok:true,json:async()=>({error_code:0,data:payload})};
+  };
+  const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl});
+  const devices=await provider.listDevices();
+  assert.equal(devices[0].method,2);
+  assert.equal(devices[0].address,1);
+  const readings=await provider.fetchReadings({vendorDeviceId:devices[0].mac});
+  assert.equal(readings[0].value,24.5);
+  const online=await provider.getOnlineStatus({mac:devices[0].mac});
+  assert.equal(online.online,true);
+  assert.deepEqual(calls.map(call=>call.path),[
+    '/v6/access_token/get','/v6/device_chunk/all','/v6/device_chunk/end_data/one','/v6/device_chunk/online'
+  ]);
+  assert.deepEqual(calls[0].body,{appid:'test-app',key:'test-key'});
+  assert.equal(calls[1].headers.token,'test-token');
+  assert.ok(calls.every(call=>call.method==='POST'));
+  await assert.rejects(provider.sendControl({mac:devices[0].mac}),ProviderUnavailable);
+  await assert.rejects(provider.sendCommand({}),ProviderUnavailable);
+  assert.equal(calls.length,4);
+});
+
+test('control mapping is explicit and input validation blocks unsafe values',()=>{
+  const base={mac:'010203040506071',address:1,deviceClassId:1006};
+  assert.equal(buildXiaomaControlPayload({...base,method:2,action:'open'}).control,5);
+  assert.equal(buildXiaomaControlPayload({...base,method:2,action:'close'}).control,6);
+  assert.equal(buildXiaomaControlPayload({...base,method:3,action:'stop'}).control,3);
+  assert.equal(buildXiaomaControlPayload({...base,method:1,action:'percentage',value:0}).control,0);
+  assert.throws(()=>buildXiaomaControlPayload({...base,address:'',method:2,action:'open'}),XiaomaApiError);
+  assert.throws(()=>buildXiaomaControlPayload({...base,method:1,action:'percentage',value:101}),XiaomaApiError);
+  assert.throws(()=>buildXiaomaControlPayload({...base,method:2,action:'forward'}),XiaomaApiError);
+});
+
+test('vendor errors are rejected without exposing raw vendor responses',async()=>{
+  const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl:async()=>({ok:true,json:async()=>({error_code:401,msg:'private vendor detail'})})});
+  await assert.rejects(provider.listDevices(),error=>error instanceof XiaomaApiError&&error.code==='VENDOR_REJECTED'&&!error.message.includes('private'));
+});

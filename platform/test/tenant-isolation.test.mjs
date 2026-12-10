@@ -47,6 +47,30 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
     });
     const login=async name=>(await request(base,'/api/login',{method:'POST',body:{email:`${name.toLowerCase()}@example.test`,password:pass}})).cookie;
     const viewer=await login('viewerA'),worker=await login('workerA'),owner=await login('admin'),customerOwner=await login('ownerA'),support=await login('support');
+    await t.test('vendor discovery is owner only and live reads stay inside assigned sites',async()=>{
+      assert.equal((await request(base,'/api/admin/vendor/devices',{cookie:owner})).status,503);
+      assert.equal((await request(base,'/api/admin/vendor/devices',{cookie:worker})).status,403);
+      const deviceC=uid();
+      insert(db,'devices',{id:deviceC,tenant_id:ids.tenantA,site_id:ids.siteA2,name:'Other site',kind:'sensor',vendor_device_id:'other-site-mac',created_at:at});
+      let vendorReads=0;
+      const readOnly={
+        async listDevices(){return [{mac:'deviceA'},{mac:'other-site-mac'}]},
+        async fetchReadings({vendorDeviceId}){vendorReads++;return [{mac:vendorDeviceId,value:24,dataClass:'temperature'}]},
+        async getOnlineStatus({mac}){return {mac,online:true}}
+      };
+      const connected=createApp({db,provider:readOnly,now:()=>current,secureCookies:false});
+      const connectedBase=await start(connected);
+      try {
+        assert.equal((await request(connectedBase,'/api/admin/vendor/devices',{cookie:owner})).data.devices.length,2);
+        assert.equal((await request(connectedBase,'/api/admin/vendor/devices',{cookie:viewer})).status,403);
+        const allowed=await request(connectedBase,`/api/tenants/${ids.tenantA}/devices/${ids.deviceA}/live`,{cookie:viewer});
+        assert.equal(allowed.status,200);
+        assert.equal(allowed.data.readings[0].mac,'deviceA');
+        assert.equal((await request(connectedBase,`/api/tenants/${ids.tenantA}/devices/${deviceC}/live`,{cookie:viewer})).status,404);
+        assert.equal((await request(connectedBase,`/api/tenants/${ids.tenantB}/devices/${ids.deviceB}/live`,{cookie:viewer})).status,404);
+        assert.equal(vendorReads,1);
+      } finally {await new Promise(resolve=>connected.close(resolve))}
+    });
     await t.test('only MIG platform owner can manage customers and devices',async()=>{
       assert.equal((await request(base,'/api/admin/customers',{cookie:customerOwner})).status,403);
       assert.equal((await request(base,`/api/tenants/${ids.tenantA}/users`,{cookie:customerOwner})).status,403);
