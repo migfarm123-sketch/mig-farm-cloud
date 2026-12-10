@@ -2,17 +2,12 @@ services:
   - type: web
     name: mig-farm-cloud
     runtime: node
-    plan: 0.5c-512mb
+    plan: free
     region: frankfurt
     rootDir: platform
-    numInstances: 1
     buildCommand: npm test
     startCommand: npm start
     healthCheckPath: /health
-    disk:
-      name: mig-farm-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: 24.22.1
@@ -21,11 +16,15 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: MIG_DATABASE_PATH
-        value: /var/data/mig-farm-cloud.sqlite
+        value: /tmp/mig-farm-cloud.sqlite
       - key: MIG_COOKIE_SECURE
         value: "1"
       - key: MIG_XIAOMA_COMMANDS_ENABLED
         value: "0"
+      - key: MIG_BOOTSTRAP_OWNER_EMAIL
+        sync: false
+      - key: MIG_BOOTSTRAP_OWNER_PASSWORD
+        sync: false
       - key: MIG_XIAOMA_APP_ID
         sync: false
       - key: MIG_XIAOMA_APP_KEY
