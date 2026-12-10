@@ -46,3 +46,4 @@ node scripts/add-tenant.mjs --tenant="Customer Farm" --email="customer@example.c
 
 راجع [الفحص المباشر للمنصة الأصلية](docs/xiaoma-live-audit.md) لأسماء الصفحات والأزرار التي ظهرت داخل الحساب دون تشغيل أي جهاز، و[خريطة الوحدات](docs/feature-map.md) لربط الشاشات بالبيانات المطلوبة.
 وراجع [عقد ربط Xiaoma](docs/xiaoma-integration-contract.md) لمعرفة ما يلزم حتى تنعكس أوامر العميل على الجهاز ولوحة المورد.
+وللنشر على Render بقرص SQLite دائم، راجع [خطوات النشر](docs/render-deployment.md) وملف `render.yaml` في جذر المستودع.

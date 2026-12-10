@@ -10,6 +10,7 @@
 - `visual-demo/`: نسخة العرض المرئي العربية للشاشات المرجعية. [المعاينة الخاصة](https://mig-farm-cloud.migfarm-alsh-6322.chatgpt.site/).
 
 ابدأ من [`platform/README.md`](platform/README.md) للتشغيل المحلي، ثم راجع [`platform/docs/feature-map.md`](platform/docs/feature-map.md) لخريطة الوحدات.
+ملف [`render.yaml`](render.yaml) يجهّز خدمة Render مع قرص دائم لحفظ قاعدة SQLite؛ [خطوات النشر](platform/docs/render-deployment.md) توضّح الأسرار وإنشاء حساب المالك والعميل.
 
 ## حالة الربط
 
