@@ -2,7 +2,7 @@ const $=selector=>document.querySelector(selector);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const labels={admin:'لوحة إدارة MIG Farm',overview:'لوحة العميل',sites:'المزارع والبيوت',monitoring:'القراءات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
 const roleLabels={owner:'وصول كامل للعميل',engineer:'فني',worker:'عميل',viewer:'مشاهد',support:'دعم MIG'};
-const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,tenantId:null,view:'overview',siteId:'',controlMode:'switch',selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
+const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveError:'',tenantId:null,view:'overview',siteId:'',controlMode:'switch',selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
 let toastTimer;
 function toast(message){const node=$('#toast');node.textContent=message;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,5000)}
 async function api(path,options={}){
@@ -23,7 +23,8 @@ const owner=()=>state.me?.platformOwner===true;
 const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح';
 const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير متاح';
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
-function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+const deviceStatus=device=>{const connection=state.liveSnapshot?.connections.find(item=>item.mac===device.vendor_mac);return connection?connection.online===true?'online':connection.online===false?'offline':'unknown':device.connection_status};
+function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -39,6 +40,7 @@ async function loadTenants(){
 }
 async function loadTenant(){
   state.live=null;
+  state.liveSnapshot=null;state.liveError='';
   const paths=['farms','sites','devices','readings','alerts','commands'];
   const results=await Promise.all(paths.map(path=>api(scope(path))));
   for(let i=0;i<paths.length;i++)state[paths[i]]=results[i][paths[i]];
@@ -49,6 +51,18 @@ async function loadTenant(){
     state.audit=audit.events;state.users=users.users;
   }else{state.audit=[];state.users=[]}
   render();
+  if(state.devices.some(device=>device.vendor_mac)) void refreshVendorReadings();
+}
+async function refreshVendorReadings(){
+  const tenantId=state.tenantId;
+  try {
+    const snapshot=await api(`/api/tenants/${tenantId}/live`);
+    if(state.tenantId!==tenantId)return;
+    state.liveSnapshot=snapshot;state.liveError='';render();
+  } catch(error) {
+    if(state.tenantId!==tenantId)return;
+    state.liveError=error.message;render();
+  }
 }
 function nav(){
   const customerViews=new Set(['overview','monitoring','control','alerts','history','profile']);
@@ -56,21 +70,28 @@ function nav(){
 }
 function siteSelect(){return `<select id="site-filter" aria-label="تصفية حسب البيت"><option value="">كل البيوت المصرح بها</option>${state.sites.map(site=>`<option value="${site.id}" ${site.id===state.siteId?'selected':''}>${escapeHtml(site.name)}</option>`).join('')}</select>`}
 function freshness(reading){if(!reading)return 'لا توجد قراءة';const age=Date.now()-Date.parse(reading.measured_at);return age>60*60*1000?`قديمة · ${date(reading.measured_at)}`:`${date(reading.measured_at)}`}
+function vendorReadingsPanel(){
+  const rows=scoped(state.liveSnapshot?.readings||[]).map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${escapeHtml(r.measured_at_vendor||'—')}</td><td>${r.online===true?'متصل':r.online===false?'غير متصل':'غير معروف'}</td></tr>`);
+  const message=state.liveError?`<p class="details">تعذر تحديث قراءات Xiaoma: ${escapeHtml(state.liveError)}</p>`:state.liveSnapshot?'':'<p class="details">جارٍ طلب آخر قراءات المورد…</p>';
+  return panel('آخر قراءات Xiaoma / Latest readings',`<div class="toolbar"><button id="refresh-vendor-readings" class="secondary" type="button">تحديث القراءات / Refresh</button></div>${message}${table(['البيت','الحساس','النوع','القيمة','وقت القياس لدى المورد','الاتصال'],rows)}<p class="details">قد تكون القراءة قديمة حتى لو ظهرت الآن. راجع وقت القياس وحالة الاتصال قبل التشغيل.</p>`);
+}
 function overview(){
   const latest=scoped(state.readings)[0];
+  const vendorCount=scoped(state.liveSnapshot?.readings||[]).length;
   return page('أجهزتي وقراءاتي','القراءات والأوامر الخاصة بالأجهزة المسجلة على حسابك فقط.',
-    `<div class="notice warn">${latest?'راجع توقيت كل قراءة قبل اتخاذ قرار تشغيل.':'بانتظار وصول قراءات جهازك بعد ربط API الرسمي.'}</div><div class="grid">
-    <div class="card"><small>أجهزتي</small><strong>${state.devices.length}</strong></div><div class="card"><small>القراءات المسجلة</small><strong>${state.readings.length}</strong></div><div class="card"><small>الأجهزة المتصلة</small><strong>${state.devices.filter(d=>d.connection_status==='online').length}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
-    ${panel('آخر قراءة',latest?`<div class="row"><strong>${escapeHtml(latest.channel)}: ${escapeHtml(latest.value)} ${escapeHtml(latest.unit)}</strong><span class="details">${freshness(latest)}</span></div><p class="details">${escapeHtml(siteName(latest.site_id))} · وصولها: ${date(latest.received_at)}</p>`:'<p class="details">بانتظار ربط الجهاز والحساس.</p>')}
-    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>${badge(d.connection_status)}</p><button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
+    `<div class="notice warn">${vendorCount||latest?'راجع توقيت كل قراءة وحالة الجهاز قبل اتخاذ قرار تشغيل.':'بانتظار ربط جهازك وجلب قراءاته من Xiaoma.'}</div><div class="grid">
+    <div class="card"><small>أجهزتي</small><strong>${state.devices.length}</strong></div><div class="card"><small>آخر قراءات المورد</small><strong>${vendorCount}</strong></div><div class="card"><small>الأجهزة المتصلة</small><strong>${state.devices.filter(d=>deviceStatus(d)==='online').length}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
+    ${panel('آخر قراءة محفوظة في المنصة',latest?`<div class="row"><strong>${escapeHtml(latest.channel)}: ${escapeHtml(latest.value)} ${escapeHtml(latest.unit)}</strong><span class="details">${freshness(latest)}</span></div><p class="details">${escapeHtml(siteName(latest.site_id))} · وصولها: ${date(latest.received_at)}</p>`:'<p class="details">لا توجد قراءة مخزنة بعد. قراءات المورد تظهر في الجدول التالي.</p>')}
+    ${vendorReadingsPanel()}
+    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>${badge(deviceStatus(d))}</p><button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
 }
 function adminView(){
   const customerRows=state.adminCustomers.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${c.user_count}</td><td>${c.device_count}</td><td><button class="secondary" type="button" data-open-customer="${c.id}">فتح العميل</button></td></tr>`);
   return page('لوحة إدارة MIG Farm','إدارة العملاء وربط الأجهزة بحساباتهم. كل عميل يدخل إلى بياناته فقط.',
     `<div class="grid"><div class="card"><small>العملاء</small><strong>${state.adminCustomers.length}</strong></div><div class="card"><small>الأجهزة المسجلة</small><strong>${state.adminCustomers.reduce((n,c)=>n+c.device_count,0)}</strong></div></div>
     ${panel('العملاء',table(['العميل','الحسابات','الأجهزة','الإجراء'],customerRows))}
-    ${panel('أجهزة Xiaoma المتاحة / Available devices',`<button id="load-vendor-devices" class="secondary" type="button">جلب الأجهزة / Load devices</button><p class="details">قائمة المورد للمالك فقط. عرضها لا يخصص الجهاز لأي عميل.</p>${state.vendorDevices===null?'':table(['MAC','Address','Class','Method','Name'],state.vendorDevices.map(d=>`<tr><td>${escapeHtml(d.mac)}</td><td>${escapeHtml(d.address)}</td><td>${escapeHtml(d.classNum)}</td><td>${escapeHtml(d.method)}</td><td>${escapeHtml(d.name)}</td></tr>`))}`)}
-    ${panel('إضافة عميل بعد البيع',`<form id="customer-form" class="form-grid"><label>اسم العميل أو المزرعة<input name="name" required maxlength="120"></label><label>بريد العميل<input type="email" name="email" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" autocomplete="new-password" required></label><div class="actions"><button class="primary">إنشاء حساب العميل</button></div></form>`)}
+    ${panel('أجهزة Xiaoma المتاحة / Available devices',`<button id="load-vendor-devices" class="secondary" type="button">جلب الأجهزة / Load devices</button><p class="details">اختَر الوحدة والبيت الصحيح قبل تخصيصها. الاستيراد يجلب أسماء الحساسات وأجهزة التحكم من المورد، ولا يرسل أوامر تشغيل.</p>${state.vendorDevices===null?'':table(['MAC','Address','Class','Method','Name'],state.vendorDevices.map(d=>`<tr><td>${escapeHtml(d.mac)}</td><td>${escapeHtml(d.address)}</td><td>${escapeHtml(d.classNum)}</td><td>${escapeHtml(d.method)}</td><td>${escapeHtml(d.name)}</td></tr>`))}${state.vendorDevices?.length&&state.tenantId?`<form id="vendor-import-form" class="form-grid"><label>وحدة Xiaoma / MAC<select name="mac" required>${[...new Set(state.vendorDevices.map(d=>d.mac))].map(mac=>`<option value="${escapeHtml(mac)}">${escapeHtml(mac)} · ${state.vendorDevices.filter(d=>d.mac===mac).length} أجهزة</option>`).join('')}</select></label><label>البيت الخاص بالعميل<select name="siteId" required>${state.sites.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></label><div class="actions"><button class="primary">ربط الأجهزة بهذا العميل / Import</button></div></form>`:''}`)}
+    ${panel('إضافة عميل بعد البيع',`<form id="customer-form" class="form-grid"><label>اسم العميل أو المزرعة<input name="name" required maxlength="120"></label><label>بريد العميل<input type="email" name="email" required></label><label>اسم البيت<input name="siteName" maxlength="120" placeholder="مثال: Greenhouse-03" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" autocomplete="new-password" required></label><div class="actions"><button class="primary">إنشاء حساب العميل</button></div></form>`)}
     ${state.tenantId?panel(`تخصيص جهاز إلى ${escapeHtml(state.tenants.find(t=>t.id===state.tenantId)?.name||'العميل')}`,`<form id="device-form" class="form-grid"><label>اسم الجهاز<input name="name" required maxlength="120"></label><label>النوع أو الموديل<input name="kind" required maxlength="80"></label><label>MAC الجهاز لدى المورد<input name="vendorDeviceId" maxlength="120"></label><label>الموقع<select name="siteId" required>${state.sites.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></label><div class="actions"><button class="primary">تخصيص الجهاز</button></div></form><p class="details">إضافة الجهاز لا تفعّل الأوامر. يلزم تأكيد الموديل وبيانات الإنتاج أولًا.</p>`):''}`);
 }
 function sitesView(){
@@ -81,12 +102,10 @@ function sitesView(){
 }
 function monitoring(){
   const rows=scoped(state.readings).map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(deviceName(r.device_id))}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${date(r.measured_at)}</td><td>${date(r.received_at)}</td></tr>`);
-  const liveButtons=scoped(state.devices).filter(d=>d.vendor_device_id).map(d=>`<button type="button" class="secondary" data-live-device="${d.id}">${escapeHtml(d.name)}</button>`).join(' ');
-  const live=state.live?`<p class="details">${escapeHtml(deviceName(state.live.deviceId))} · ${state.live.connection.online===true?'متصل / Online':state.live.connection.online===false?'غير متصل / Offline':'حالة غير معروفة / Unknown'} · ${escapeHtml(state.live.connection.onlineTimeVendor||'')}</p>${table(['Address','Sensor','Value','Vendor time'],state.live.readings.map(r=>`<tr><td>${escapeHtml(r.address)}</td><td>${escapeHtml(r.dataClass)}</td><td>${escapeHtml(r.value)}</td><td>${escapeHtml(r.measuredAtVendor)}</td></tr>`))}`:'<p class="details">اختر جهازًا لطلب آخر قراءة مباشرة من المورد.</p>';
-  return page('مراقبة الحساسات','راجع وقت القياس وحالة الاتصال قبل الاعتماد على آخر قراءة.',`<div class="toolbar">${siteSelect()}</div>${panel('آخر قراءات Xiaoma / Latest vendor readings',`${liveButtons||'<p class="details">لا يوجد جهاز مرتبط بـ MAC.</p>'}${live}`)}${panel('القراءات المسجلة',table(['البيت','الجهاز','الحساس','القراءة','وقت القياس','وقت الوصول'],rows))}`);
+  return page('مراقبة الحساسات','راجع وقت القياس وحالة الاتصال قبل الاعتماد على آخر قراءة.',`<div class="toolbar">${siteSelect()}</div>${vendorReadingsPanel()}${panel('القراءات المسجلة',table(['البيت','الجهاز','الحساس','القراءة','وقت القياس','وقت الوصول'],rows))}`);
 }
 const controlModes={switch:{label:'فتح وغلق',actions:[['open','فتح'],['close','غلق']]},shade:{label:'طي وفرد',actions:[['collapse','طي'],['stop','إيقاف'],['expand','فرد']]},percentage:{label:'نسبة الفتح',actions:[['percentage','إرسال النسبة'],['close','غلق']]}};
-const canSend=()=>false; // The vendor documents do not confirm device execution or command deduplication.
+const canSend=(device,action)=>Boolean(device.command_enabled)&&['owner','engineer','worker'].includes(myRole())&&deviceStatus(device)==='online'&&Array.isArray(device.capabilities)&&device.capabilities.includes(action);
 const commandLabel=action=>({open:'فتح',close:'غلق',collapse:'طي',stop:'إيقاف',expand:'فرد',percentage:'نسبة الفتح'})[action]||action;
 // A close capability is shared by switches and percentage devices, so it cannot classify either mode alone.
 const supportsControlMode=(device,mode)=>Array.isArray(device.capabilities)&&({switch:device.capabilities.includes('open'),shade:['collapse','stop','expand'].some(action=>device.capabilities.includes(action)),percentage:device.capabilities.includes('percentage')})[mode];
@@ -129,6 +148,11 @@ async function submitForm(event){
     }
     if(form.id==='device-form'){
       await post('/api/admin/devices',{...formData(form),tenantId:state.tenantId});toast('تم تخصيص الجهاز للعميل.');form.reset();await loadTenants();return;
+    }
+    if(form.id==='vendor-import-form'){
+      const result=await post('/api/admin/vendor/import',{...formData(form),tenantId:state.tenantId});
+      toast(`تم ربط ${result.imported} جهازًا بالبيت. لا توجد أوامر تشغيل مفعلة.`);
+      await loadTenants();return;
     }
     if(form.id==='farm-form'){await post(scope('farms'),formData(form));toast('تمت إضافة المزرعة');}
     if(form.id==='site-form'){await post(scope('sites'),formData(form));toast('تمت إضافة البيت');}
@@ -176,6 +200,7 @@ document.addEventListener('change',async event=>{
   if(event.target.matches('[data-select-device]')){if(event.target.checked)state.selectedDeviceIds.add(event.target.dataset.selectDevice);else state.selectedDeviceIds.delete(event.target.dataset.selectDevice);render()}
 });
 document.addEventListener('click',async event=>{
+  if(event.target.closest('#refresh-vendor-readings')){await refreshVendorReadings();return}
   if(event.target.closest('#load-vendor-devices')){
     try{state.vendorDevices=(await api('/api/admin/vendor/devices')).devices;render();toast(`تم جلب ${state.vendorDevices.length} جهازًا`)}
     catch(error){toast(`تعذر جلب الأجهزة: ${error.message}`)}return;

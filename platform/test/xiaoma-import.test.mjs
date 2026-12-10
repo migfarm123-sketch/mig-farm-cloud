@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { openDatabase } from '../src/db.mjs';
+import { createApp } from '../src/app.mjs';
+import { hashPassword, uid } from '../src/security.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const now=Date.parse('2026-12-10T10:00:00.000Z');
+const mac='010203040506071';
+const rows=[
+  {mac,address:2,classNum:'A000018',method:0,dataClass:'temperature',name:'Temp',unit:'℃'},
+  {mac,address:2,classNum:'A000019',method:0,dataClass:'humidity',name:'Rh',unit:'%'},
+  {mac,address:1,classNum:'A000020',method:0,dataClass:'soil_temperature',name:'Soil-Temp',unit:'℃'},
+  {mac,address:1,classNum:'B000022',method:2,dataClass:null,name:'cooling pad',unit:null},
+  {mac,address:9,classNum:'B000023',method:3,dataClass:null,name:'Shade',unit:null}
+];
+function insert(db,table,fields) {
+  const keys=Object.keys(fields);
+  db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(()=>'?').join(',')})`).run(...Object.values(fields));
+}
+async function request(base,path,{method='GET',cookie,body,headers={}}={}) {
+  const response=await fetch(base+path,{method,headers:{...(cookie?{Cookie:cookie}:{}),'Content-Type':'application/json',...headers},body:body?JSON.stringify(body):undefined});
+  return {status:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]};
+}
+
+test('owner imports a vendor gateway once; customer sees only its mapped sensors',async()=>{
+  const db=openDatabase();
+  const ids=Object.fromEntries(['owner','customer','other','tenant','otherTenant','farm','otherFarm','site','otherSite'].map(name=>[name,uid()]));
+  const stamp=new Date(now).toISOString();
+  for(const [id,name] of [[ids.tenant,'Customer'],[ids.otherTenant,'Other']]) insert(db,'tenants',{id,name,created_at:stamp});
+  for(const [id,email] of [[ids.owner,'admin@example.test'],[ids.customer,'customer@example.test'],[ids.other,'other@example.test']]) insert(db,'users',{id,email,password_hash:hashPassword('Strong test password 123'),created_at:stamp});
+  insert(db,'platform_owners',{user_id:ids.owner,created_at:stamp});
+  insert(db,'memberships',{tenant_id:ids.tenant,user_id:ids.customer,role:'worker'});
+  insert(db,'memberships',{tenant_id:ids.otherTenant,user_id:ids.other,role:'worker'});
+  insert(db,'farms',{id:ids.farm,tenant_id:ids.tenant,name:'Farm',created_at:stamp});
+  insert(db,'farms',{id:ids.otherFarm,tenant_id:ids.otherTenant,name:'Other farm',created_at:stamp});
+  insert(db,'sites',{id:ids.site,tenant_id:ids.tenant,farm_id:ids.farm,name:'Greenhouse-03',created_at:stamp});
+  insert(db,'sites',{id:ids.otherSite,tenant_id:ids.otherTenant,farm_id:ids.otherFarm,name:'Other site',created_at:stamp});
+  insert(db,'user_sites',{tenant_id:ids.tenant,user_id:ids.customer,site_id:ids.site});
+  insert(db,'user_sites',{tenant_id:ids.otherTenant,user_id:ids.other,site_id:ids.otherSite});
+  let sent=0;
+  const provider={
+    async listDevices(){return rows},
+    async fetchReadings(){return [
+      {mac,address:2,dataClass:'temperature',value:22,measuredAtVendor:'2026-12-10 09:00:00'},
+      {mac,address:2,dataClass:'temperature',value:24,measuredAtVendor:'2026-12-10 09:30:00'},
+      {mac,address:2,dataClass:'humidity',value:64,measuredAtVendor:'2026-12-10 09:30:00'},
+      {mac,address:1,dataClass:'soil_temperature',value:19,measuredAtVendor:'2026-12-10 09:30:00'}
+    ]},
+    async getOnlineStatus(){return {mac,online:true,onlineTimeVendor:'2026-12-10 09:31:00'}},
+    async sendCommand(){sent++;throw new Error('Must not send')}
+  };
+  const app=createApp({db,provider,now:()=>now,secureCookies:false});
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+  const base=`http://127.0.0.1:${app.address().port}`;
+  const login=async email=>(await request(base,'/api/login',{method:'POST',body:{email,password:'Strong test password 123'}})).cookie;
+  try {
+    const owner=await login('admin@example.test'),customer=await login('customer@example.test'),other=await login('other@example.test');
+    const path='/api/admin/vendor/import';
+    assert.equal((await request(base,path,{method:'POST',cookie:customer,body:{tenantId:ids.tenant,siteId:ids.site,mac}})).status,403);
+    const created=await request(base,path,{method:'POST',cookie:owner,body:{tenantId:ids.tenant,siteId:ids.site,mac}});
+    assert.equal(created.status,201);
+    assert.equal(created.data.imported,5);
+    const repeated=await request(base,path,{method:'POST',cookie:owner,body:{tenantId:ids.tenant,siteId:ids.site,mac}});
+    assert.equal(repeated.status,200);
+    assert.equal(repeated.data.imported,0);
+    assert.equal((await request(base,path,{method:'POST',cookie:owner,body:{tenantId:ids.otherTenant,siteId:ids.otherSite,mac}})).status,409);
+    const devices=(await request(base,`/api/tenants/${ids.tenant}/devices`,{cookie:customer})).data.devices;
+    assert.equal(devices.length,5);
+    assert.equal(devices.find(item=>item.name==='cooling pad').vendor_class_id,1006);
+    assert.equal(devices.find(item=>item.name==='Shade').vendor_class_id,1007);
+    const switchDevice=devices.find(item=>item.name==='cooling pad');
+    assert.equal(switchDevice.command_enabled,false);
+    assert.equal((await request(base,`/api/tenants/${ids.tenant}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'unapproved-switch'},body:{deviceId:switchDevice.id,action:'open'}})).status,409);
+    const live=await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:customer});
+    assert.equal(live.status,200);
+    assert.equal(live.data.readings.length,3);
+    assert.equal(live.data.readings.find(item=>item.channel==='temperature').value,24);
+    assert.equal(live.data.connections[0].online,true);
+    const sensor=devices.find(item=>item.vendor_data_class==='temperature');
+    const detail=await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/live`,{cookie:customer});
+    assert.equal(detail.data.readings.length,1);
+    assert.equal((await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:other})).status,404);
+    assert.equal((await request(base,`/api/tenants/${ids.otherTenant}/live`,{cookie:other})).data.readings.length,0);
+    assert.equal(sent,0);
+  } finally {await new Promise(resolve=>app.close(resolve));db.close()}
+});
+
+test('existing device databases receive the supplier identity columns',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'mig-farm-migrate-'));
+  const path=join(dir,'old.sqlite');
+  try {
+    const old=new DatabaseSync(path);
+    old.exec(`CREATE TABLE devices (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, site_id TEXT NOT NULL,
+      name TEXT NOT NULL, kind TEXT NOT NULL, vendor_device_id TEXT,
+      capabilities TEXT NOT NULL DEFAULT '[]', connection_status TEXT NOT NULL DEFAULT 'unknown',
+      last_seen_at TEXT, created_at TEXT NOT NULL
+    )`);
+    old.close();
+    const migrated=openDatabase(path);
+    const columns=new Set(migrated.prepare('PRAGMA table_info(devices)').all().map(item=>item.name));
+    for(const name of ['vendor_mac','vendor_address','vendor_class_num','vendor_class_id','vendor_method','vendor_data_class','vendor_unit']) assert.ok(columns.has(name),name);
+    migrated.close();
+  } finally {rmSync(dir,{recursive:true,force:true})}
+});

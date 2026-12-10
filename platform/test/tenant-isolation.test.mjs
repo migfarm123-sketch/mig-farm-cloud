@@ -82,9 +82,10 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
       assert.equal((await request(base,'/api/tenants',{cookie:customerOwner})).data.tenants.length,1);
     });
     await t.test('customer account sees only assigned device and readings',async()=>{
-      const created=await request(base,'/api/admin/customers',{method:'POST',cookie:owner,body:{name:'New Customer',email:'newcustomer@example.test',password:pass}});
+      const created=await request(base,'/api/admin/customers',{method:'POST',cookie:owner,body:{name:'New Customer',siteName:'Greenhouse-03',email:'newcustomer@example.test',password:pass}});
       assert.equal(created.status,201);
       const {tenantId,siteId}=created.data;
+      assert.equal((await request(base,`/api/tenants/${tenantId}/sites`,{cookie:owner})).data.sites[0].name,'Greenhouse-03');
       const assigned=await request(base,'/api/admin/devices',{method:'POST',cookie:owner,body:{tenantId,siteId,name:'Customer Controller',kind:'pending-model',vendorDeviceId:'unique-serial-1'}});
       assert.equal(assigned.status,201);
       const duplicate=await request(base,'/api/admin/devices',{method:'POST',cookie:owner,body:{tenantId:ids.tenantA,siteId:ids.siteA1,name:'Duplicate',kind:'pending-model',vendorDeviceId:'unique-serial-1'}});

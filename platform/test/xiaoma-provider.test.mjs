@@ -51,3 +51,25 @@ test('vendor errors are rejected without exposing raw vendor responses',async()=
   const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl:async()=>({ok:true,json:async()=>({error_code:401,msg:'private vendor detail'})})});
   await assert.rejects(provider.listDevices(),error=>error instanceof XiaomaApiError&&error.code==='VENDOR_REJECTED'&&!error.message.includes('private'));
 });
+
+test('command dispatch needs both the server switch and an exact device allowlist',async()=>{
+  const calls=[];
+  const fetchImpl=async(url,options)=>{
+    const path=new URL(url).pathname;
+    calls.push({path,body:JSON.parse(options.body)});
+    const data=path==='/v6/access_token/get'?{token:'test-token'}:path==='/v6/device_chunk/online'?{is_online:1}:{};
+    return {ok:true,json:async()=>({error_code:0,data})};
+  };
+  const command={vendorDeviceId:'010203040506071:1:B000022',mac:'010203040506071',address:1,
+    classNum:'B000022',deviceClassId:1006,method:2,action:'open'};
+  const locked=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl,allowCommands:true});
+  await assert.rejects(locked.sendCommand(command),ProviderUnavailable);
+  assert.equal(calls.length,0);
+  const allowed=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl,allowCommands:true,allowedDeviceIds:[command.vendorDeviceId]});
+  const result=await allowed.sendCommand(command);
+  assert.deepEqual(result,{accepted:true,confirmed:false,providerCommandId:null});
+  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/online','/v6/device_chunk/unified_control']);
+  assert.equal(calls[2].body.control,5);
+  assert.equal(calls[2].body.device_class_id,1006);
+  assert.equal(allowed.isCommandAllowed('010203040506071:9:B000023',3),false);
+});

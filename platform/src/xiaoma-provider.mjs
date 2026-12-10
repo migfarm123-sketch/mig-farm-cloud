@@ -50,8 +50,9 @@ export function buildXiaomaControlPayload({mac,address,deviceClassId,method,acti
   };
 }
 
-export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.now(),allowCommands=false}={}) {
+export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.now(),allowCommands=false,allowedDeviceIds=[]}={}) {
   if (!appId||!appKey) throw new ProviderUnavailable();
+  const allowed=new Set(allowedDeviceIds);
   let cachedToken;
   let tokenUntil=0;
   let pendingToken;
@@ -86,7 +87,19 @@ export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.
     return pendingToken;
   }
   const request=async (path,payload={})=>post(path,payload,await token());
+  const isCommandAllowed=(vendorDeviceId,method)=>allowCommands&&allowed.has(vendorDeviceId)&&[1,2].includes(Number(method));
+  async function dispatchCommand(command) {
+    if (!isCommandAllowed(command.vendorDeviceId,command.method)) throw new ProviderUnavailable();
+    if (command.vendorDeviceId!==`${command.mac}:${command.address}:${command.classNum}`) throw new XiaomaApiError('INVALID_DEVICE_IDENTITY');
+    const payload=buildXiaomaControlPayload(command);
+    const online=data(await request('/v6/device_chunk/online',{mac:payload.mac}),'object');
+    if (Number(online.is_online)!==1) throw new XiaomaApiError('DEVICE_OFFLINE');
+    await request('/v6/device_chunk/unified_control',payload);
+    // API acceptance is not a device execution confirmation. No automatic retry is safe.
+    return {accepted:true,confirmed:false,providerCommandId:null};
+  }
   return {
+    isCommandAllowed,
     async listDevices() {
       return data(await request('/v6/device_chunk/all'),'array').map(device=>({
         mac:validMac(device.mac),
@@ -142,14 +155,8 @@ export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.
         value:Number(row.mean_number),timeVendor:vendorTime(row.time)
       }));
     },
-    async sendControl(command) {
-      if (!allowCommands) throw new ProviderUnavailable();
-      const payload=buildXiaomaControlPayload(command);
-      await request('/v6/device_chunk/unified_control',payload);
-      // error_code=0 means API acceptance; the document has no per-command confirmation ID.
-      return {accepted:true,confirmed:false,providerCommandId:null};
-    },
-    async sendCommand() { throw new ProviderUnavailable(); },
+    sendControl:dispatchCommand,
+    sendCommand:dispatchCommand,
     async getCommandStatus() { throw new ProviderUnavailable(); }
   };
 }

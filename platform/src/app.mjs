@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { uid, newToken, tokenHash, verifyPassword, hashPassword, parseCookies } from './security.mjs';
 import { ProviderUnavailable, unconfiguredProvider } from './provider.mjs';
 import { XiaomaApiError } from './xiaoma-provider.mjs';
+import { vendorDeviceSpecs } from './xiaoma-device-map.mjs';
 
 const roles = new Set(['owner','engineer','worker','viewer','support']);
 const controlRoles = new Set(['owner','engineer','worker']);
@@ -139,6 +140,41 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
             throw cause;
           }
         }
+        if (req.method==='POST'&&path==='/api/admin/vendor/import') {
+          const body=await bodyJson(req),tenantId=clean(body.tenantId),siteId=clean(body.siteId),mac=clean(body.mac);
+          if (!db.prepare('SELECT 1 FROM sites WHERE tenant_id=? AND id=?').get(tenantId,siteId)) return error(res,404,'SITE_NOT_FOUND');
+          if (!/^[-a-zA-Z0-9:]{6,64}$/.test(mac)) return error(res,400,'INVALID_MAC');
+          if (db.prepare('SELECT 1 FROM devices WHERE vendor_device_id=?').get(mac)) return error(res,409,'LEGACY_GATEWAY_ASSIGNMENT');
+          const foreign=db.prepare('SELECT 1 FROM devices WHERE vendor_mac=? AND (tenant_id<>? OR site_id<>?)').get(mac,tenantId,siteId);
+          if (foreign) return error(res,409,'GATEWAY_ALREADY_ASSIGNED');
+          let specs;
+          try { specs=vendorDeviceSpecs(await provider.listDevices(),mac); }
+          catch (cause) {
+            if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+            if (cause instanceof XiaomaApiError) return error(res,cause.code==='VENDOR_DEVICE_NOT_FOUND'?404:502,cause.code);
+            throw cause;
+          }
+          for (const spec of specs) {
+            const prior=db.prepare('SELECT tenant_id,site_id FROM devices WHERE vendor_device_id=?').get(spec.identity);
+            if (prior&&(prior.tenant_id!==tenantId||prior.site_id!==siteId)) return error(res,409,'DEVICE_ALREADY_ASSIGNED');
+          }
+          let imported=0;
+          db.exec('BEGIN');try {
+            for (const spec of specs) {
+              if (db.prepare('SELECT 1 FROM devices WHERE vendor_device_id=?').get(spec.identity)) continue;
+              db.prepare(`INSERT INTO devices
+                (id,tenant_id,site_id,name,kind,vendor_device_id,vendor_mac,vendor_address,vendor_class_num,vendor_class_id,vendor_method,vendor_data_class,vendor_unit,capabilities,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+                uid(),tenantId,siteId,spec.name,spec.kind,spec.identity,spec.mac,spec.address,spec.classNum,
+                spec.classId,spec.method,spec.dataClass,spec.unit,JSON.stringify(spec.capabilities),iso(now())
+              );
+              imported++;
+            }
+            if (imported) audit(db,tenantId,user.id,'vendor.gateway.import','site',siteId,{deviceCount:imported},now());
+            db.exec('COMMIT');
+          } catch(cause) { db.exec('ROLLBACK');throw cause; }
+          return json(res,imported?201:200,{imported,total:specs.length,siteId});
+        }
         if (req.method==='GET'&&path==='/api/admin/customers') {
           const customers=db.prepare(`SELECT tenants.id,tenants.name,tenants.created_at,
             (SELECT COUNT(*) FROM devices WHERE devices.tenant_id=tenants.id) AS device_count,
@@ -147,8 +183,8 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           return json(res,200,{customers});
         }
         if (req.method==='POST'&&path==='/api/admin/customers') {
-          const body=await bodyJson(req),name=clean(body.name),email=clean(body.email).toLowerCase();
-          if (!name||name.length>120||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error(res,400,'INVALID_CUSTOMER');
+          const body=await bodyJson(req),name=clean(body.name),email=clean(body.email).toLowerCase(),siteName=clean(body.siteName)||'الموقع الرئيسي';
+          if (!name||name.length>120||siteName.length>120||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error(res,400,'INVALID_CUSTOMER');
           if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) return error(res,409,'USER_EXISTS');
           let hashed;try{hashed=hashPassword(body.password)}catch{return error(res,400,'WEAK_PASSWORD')}
           const tenantId=uid(),userId=uid(),farmId=uid(),siteId=uid(),timestamp=iso(now());
@@ -157,7 +193,7 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
             db.prepare('INSERT INTO users (id,email,password_hash,created_at) VALUES (?,?,?,?)').run(userId,email,hashed,timestamp);
             db.prepare("INSERT INTO memberships (tenant_id,user_id,role) VALUES (?,?,'worker')").run(tenantId,userId);
             db.prepare('INSERT INTO farms (id,tenant_id,name,created_at) VALUES (?,?,?,?)').run(farmId,tenantId,name,timestamp);
-            db.prepare('INSERT INTO sites (id,tenant_id,farm_id,name,created_at) VALUES (?,?,?,?,?)').run(siteId,tenantId,farmId,'الموقع الرئيسي',timestamp);
+            db.prepare('INSERT INTO sites (id,tenant_id,farm_id,name,created_at) VALUES (?,?,?,?,?)').run(siteId,tenantId,farmId,siteName,timestamp);
             db.prepare('INSERT INTO user_sites (tenant_id,user_id,site_id) VALUES (?,?,?)').run(tenantId,userId,siteId);
             audit(db,tenantId,user.id,'customer.create','tenant',tenantId,{email,name},now());
             db.exec('COMMIT');
@@ -168,7 +204,7 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           const body=await bodyJson(req),tenantId=clean(body.tenantId),siteId=clean(body.siteId),name=clean(body.name),kind=clean(body.kind),vendorDeviceId=clean(body.vendorDeviceId);
           if (!name||name.length>120||!kind||kind.length>80||vendorDeviceId.length>120) return error(res,400,'INVALID_DEVICE');
           if (!db.prepare('SELECT 1 FROM sites WHERE tenant_id=? AND id=?').get(tenantId,siteId)) return error(res,404,'SITE_NOT_FOUND');
-          if (vendorDeviceId&&db.prepare('SELECT 1 FROM devices WHERE vendor_device_id=?').get(vendorDeviceId)) return error(res,409,'DEVICE_ALREADY_ASSIGNED');
+          if (vendorDeviceId&&(db.prepare('SELECT 1 FROM devices WHERE vendor_device_id=?').get(vendorDeviceId)||db.prepare('SELECT 1 FROM devices WHERE vendor_mac=?').get(vendorDeviceId))) return error(res,409,'DEVICE_ALREADY_ASSIGNED');
           const id=uid(),timestamp=iso(now());
           db.prepare('INSERT INTO devices (id,tenant_id,site_id,name,kind,vendor_device_id,created_at) VALUES (?,?,?,?,?,?,?)').run(id,tenantId,siteId,name,kind,vendorDeviceId||null,timestamp);
           audit(db,tenantId,user.id,'device.assign','device',id,{name,kind,siteId},now());
@@ -196,23 +232,64 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       }
       if (req.method==='GET'&&resource==='devices') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
-        return json(res,200,{devices:permittedRows(db,'devices',tenantId,ids,'created_at').map(d=>({...d,capabilities:JSON.parse(d.capabilities)}))});
+        return json(res,200,{devices:permittedRows(db,'devices',tenantId,ids,'created_at').map(d=>({
+          ...d,capabilities:JSON.parse(d.capabilities),command_enabled:Boolean(d.vendor_mac&&provider.isCommandAllowed?.(d.vendor_device_id,d.vendor_method))
+        }))});
       }
       if (req.method==='GET'&&resource==='readings') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
         return json(res,200,{readings:permittedRows(db,'sensor_readings',tenantId,ids,'measured_at')});
       }
+      if (req.method==='GET'&&resource==='live') {
+        const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
+        if (!ids.length) return json(res,200,{readings:[],connections:[]});
+        const devices=db.prepare(`SELECT id,site_id,vendor_mac,vendor_address,vendor_data_class,vendor_unit,name
+          FROM devices WHERE tenant_id=? AND site_id IN (${ids.map(()=>'?').join(',')}) AND vendor_mac IS NOT NULL
+          ORDER BY created_at LIMIT 500`).all(tenantId,...ids);
+        const macs=[...new Set(devices.map(device=>device.vendor_mac))];
+        if (macs.length>20) return error(res,413,'TOO_MANY_GATEWAYS');
+        const readings=[],connections=[];
+        try {
+          for(const mac of macs) {
+            const [vendorRows,connection]=await Promise.all([
+              provider.fetchReadings({vendorDeviceId:mac}),provider.getOnlineStatus({mac})
+            ]);
+            connections.push(connection);
+            for (const device of devices.filter(item=>item.vendor_mac===mac&&item.vendor_data_class)) {
+              const matching=vendorRows.filter(row=>Number(row.address)===device.vendor_address&&row.dataClass===device.vendor_data_class);
+              matching.sort((a,b)=>String(b.measuredAtVendor||'').localeCompare(String(a.measuredAtVendor||'')));
+              if (!matching.length) continue;
+              readings.push({device_id:device.id,site_id:device.site_id,name:device.name,channel:device.vendor_data_class,
+                value:matching[0].value,unit:device.vendor_unit||'',measured_at_vendor:matching[0].measuredAtVendor,
+                received_at:iso(now()),online:connection.online});
+            }
+          }
+        } catch (cause) {
+          if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+          throw cause;
+        }
+        return json(res,200,{readings,connections});
+      }
       if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/live$/.test(resource)) {
         const deviceId=resource.split('/')[1];
-        const device=db.prepare('SELECT id,site_id,vendor_device_id FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
+        const device=db.prepare('SELECT id,site_id,vendor_device_id,vendor_mac,vendor_address,vendor_data_class,vendor_unit FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
-        if (!device.vendor_device_id) return error(res,409,'DEVICE_NOT_LINKED');
+        const mac=device.vendor_mac||device.vendor_device_id;
+        if (!mac) return error(res,409,'DEVICE_NOT_LINKED');
         try {
           const [readings,connection]=await Promise.all([
-            provider.fetchReadings({vendorDeviceId:device.vendor_device_id}),
-            provider.getOnlineStatus({mac:device.vendor_device_id})
+            provider.fetchReadings({vendorDeviceId:mac}),
+            provider.getOnlineStatus({mac})
           ]);
-          return json(res,200,{deviceId,readings,connection});
+          let selected=device.vendor_mac
+            ? readings.filter(row=>device.vendor_data_class&&Number(row.address)===device.vendor_address&&row.dataClass===device.vendor_data_class)
+            : readings;
+          if (device.vendor_mac) {
+            selected.sort((a,b)=>String(b.measuredAtVendor||'').localeCompare(String(a.measuredAtVendor||'')));
+            selected=selected.slice(0,1);
+          }
+          return json(res,200,{deviceId,readings:selected.map(row=>({...row,unit:device.vendor_unit||''})),connection});
         } catch (cause) {
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
           if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
@@ -245,7 +322,8 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         const body=await bodyJson(req),deviceId=clean(body.deviceId),action=clean(body.action);
         const device=db.prepare('SELECT * FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
-        if (device.connection_status!=='online'||!device.vendor_device_id) return error(res,409,'DEVICE_UNAVAILABLE');
+        if (!device.vendor_device_id||(!device.vendor_mac&&device.connection_status!=='online')) return error(res,409,'DEVICE_UNAVAILABLE');
+        if (device.vendor_mac&&!provider.isCommandAllowed?.(device.vendor_device_id,device.vendor_method)) return error(res,409,'COMMAND_NOT_ENABLED');
         if (!JSON.parse(device.capabilities).includes(action)) return error(res,400,'UNSUPPORTED_ACTION');
         if (action==='percentage'&&(!Number.isInteger(body.value)||body.value<0||body.value>100)) return error(res,400,'INVALID_PERCENTAGE');
         const valueJson=body.value===undefined?null:JSON.stringify(body.value);
@@ -255,11 +333,20 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           .run(id,tenantId,device.site_id,device.id,user.id,action,valueJson,key,null,'submitting',iso(timestamp),expiresAt,null);
         audit(db,tenantId,user.id,'command.submit','device',device.id,{commandId:id,action},timestamp);
         let result;
-        try { result=await provider.sendCommand({vendorDeviceId:device.vendor_device_id,action,value:body.value,idempotencyKey:key,expiresAt}); }
+        try { result=await provider.sendCommand({
+          vendorDeviceId:device.vendor_device_id,mac:device.vendor_mac,address:device.vendor_address,
+          classNum:device.vendor_class_num,deviceClassId:device.vendor_class_id,method:device.vendor_method,
+          action,value:body.value,idempotencyKey:key,expiresAt
+        }); }
         catch (cause) {
-          const state=cause instanceof ProviderUnavailable?'failed':'unconfirmed';
+          const knownFailure=cause instanceof ProviderUnavailable||(cause instanceof XiaomaApiError&&['DEVICE_OFFLINE','UNSUPPORTED_ACTION','INVALID_DEVICE_IDENTITY','VENDOR_REJECTED'].includes(cause.code));
+          const state=knownFailure?'failed':'unconfirmed';
           db.prepare('UPDATE commands SET state=? WHERE tenant_id=? AND id=?').run(state,tenantId,id);
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if (cause instanceof XiaomaApiError&&cause.code==='DEVICE_OFFLINE') return error(res,409,'DEVICE_OFFLINE');
+          if (cause instanceof XiaomaApiError&&cause.code==='UNSUPPORTED_ACTION') return error(res,400,'UNSUPPORTED_ACTION');
+          if (cause instanceof XiaomaApiError&&cause.code==='VENDOR_REJECTED') return error(res,502,'PROVIDER_REJECTED');
+          if (cause instanceof XiaomaApiError&&knownFailure) return error(res,400,cause.code);
           return json(res,202,{command:db.prepare('SELECT * FROM commands WHERE id=? AND tenant_id=?').get(id,tenantId),warning:'PROVIDER_RESULT_UNKNOWN'});
         }
         const state=!result?.accepted?'failed':result.confirmed===true?'confirmed':'sent';
