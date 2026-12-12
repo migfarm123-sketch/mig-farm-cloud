@@ -151,7 +151,7 @@ export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.
         start_time:startTime,stop_time:stopTime,time_class:timeClass,
         time_number:integer(timeNumber,'INVALID_INTERVAL',10000)
       }),'array');
-      return result.filter(row=>Number.isFinite(Number(row.mean_number))).map(row=>({
+      return result.filter(row=>row.mean_number!==null&&row.mean_number!==undefined&&row.mean_number!==''&&Number.isFinite(Number(row.mean_number))).map(row=>({
         value:Number(row.mean_number),timeVendor:vendorTime(row.time)
       }));
     },

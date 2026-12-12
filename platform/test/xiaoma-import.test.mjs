@@ -42,6 +42,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
   insert(db,'user_sites',{tenant_id:ids.tenant,user_id:ids.customer,site_id:ids.site});
   insert(db,'user_sites',{tenant_id:ids.otherTenant,user_id:ids.other,site_id:ids.otherSite});
   let sent=0;
+  const historyCalls=[];
   const provider={
     async listDevices(){return rows},
     async fetchReadings(){return [
@@ -51,6 +52,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
       {mac,address:1,dataClass:'soil_temperature',value:19,measuredAtVendor:'2026-12-10 09:30:00'}
     ]},
     async getOnlineStatus(){return {mac,online:true,onlineTimeVendor:'2026-12-10 09:31:00'}},
+    async fetchHistory(query){historyCalls.push(query);return [{value:22,timeVendor:'2026-12-10 09:00:00'}]},
     async sendCommand(){sent++;throw new Error('Must not send')}
   };
   const app=createApp({db,provider,now:()=>now,secureCookies:false});
@@ -83,6 +85,16 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     const sensor=devices.find(item=>item.vendor_data_class==='temperature');
     const detail=await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/live`,{cookie:customer});
     assert.equal(detail.data.readings.length,1);
+    const historyPath=`/api/tenants/${ids.tenant}/devices/${sensor.id}/history`;
+    const historyQuery='?from=2026-12-09T00%3A00%3A00&to=2026-12-10T00%3A00%3A00&interval=h';
+    const history=await request(base,historyPath+historyQuery,{cookie:customer});
+    assert.equal(history.status,200);
+    assert.deepEqual(history.data.points,[{value:22,timeVendor:'2026-12-10 09:00:00'}]);
+    assert.deepEqual(historyCalls,[{mac,address:2,dataClass:'temperature',startTime:'2026-12-09T00:00:00',stopTime:'2026-12-10T00:00:00',timeClass:'h',timeNumber:1}]);
+    assert.equal((await request(base,historyPath+historyQuery,{cookie:other})).status,404);
+    assert.equal((await request(base,historyPath+'?from=2026-12-10T00%3A00%3A00&to=2026-12-09T00%3A00%3A00',{cookie:customer})).status,400);
+    assert.equal((await request(base,`/api/tenants/${ids.tenant}/devices/${switchDevice.id}/history`+historyQuery,{cookie:customer})).status,409);
+    assert.equal(historyCalls.length,1);
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:other})).status,404);
     assert.equal((await request(base,`/api/tenants/${ids.otherTenant}/live`,{cookie:other})).data.readings.length,0);
     assert.equal(sent,0);

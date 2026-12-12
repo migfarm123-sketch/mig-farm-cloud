@@ -70,10 +70,13 @@ function nav(){
 }
 function siteSelect(){return `<select id="site-filter" aria-label="تصفية حسب البيت"><option value="">كل البيوت المصرح بها</option>${state.sites.map(site=>`<option value="${site.id}" ${site.id===state.siteId?'selected':''}>${escapeHtml(site.name)}</option>`).join('')}</select>`}
 function freshness(reading){if(!reading)return 'لا توجد قراءة';const age=Date.now()-Date.parse(reading.measured_at);return age>60*60*1000?`قديمة · ${date(reading.measured_at)}`:`${date(reading.measured_at)}`}
+function staleVendorReading(reading){const measured=Date.parse(reading.measured_at_vendor);return Number.isFinite(measured)&&Date.now()-measured>24*60*60*1000}
 function vendorReadingsPanel(){
-  const rows=scoped(state.liveSnapshot?.readings||[]).map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${escapeHtml(r.measured_at_vendor||'—')}</td><td>${r.online===true?'متصل':r.online===false?'غير متصل':'غير معروف'}</td></tr>`);
+  const visible=scoped(state.liveSnapshot?.readings||[]);
+  const rows=visible.map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${escapeHtml(r.measured_at_vendor||'—')} ${staleVendorReading(r)?'<span class="badge sent">قديمة / Outdated</span>':''}</td><td>${r.online===true?'متصل':r.online===false?'غير متصل':'غير معروف'}</td></tr>`);
+  const staleNotice=visible.some(staleVendorReading)?'<div class="notice warn">القراءات المعروضة أقدم من يوم؛ حالة الاتصال لا تعني أن القياسات حديثة. / Readings are over a day old; connection status does not mean measurements are current.</div>':'';
   const message=state.liveError?`<p class="details">تعذر تحديث قراءات Xiaoma: ${escapeHtml(state.liveError)}</p>`:state.liveSnapshot?'':'<p class="details">جارٍ طلب آخر قراءات المورد…</p>';
-  return panel('آخر قراءات Xiaoma / Latest readings',`<div class="toolbar"><button id="refresh-vendor-readings" class="secondary" type="button">تحديث القراءات / Refresh</button></div>${message}${table(['البيت','الحساس','النوع','القيمة','وقت القياس لدى المورد','الاتصال'],rows)}<p class="details">قد تكون القراءة قديمة حتى لو ظهرت الآن. راجع وقت القياس وحالة الاتصال قبل التشغيل.</p>`);
+  return panel('آخر قراءات Xiaoma / Latest readings',`<div class="toolbar"><button id="refresh-vendor-readings" class="secondary" type="button">تحديث القراءات / Refresh</button></div>${message}${staleNotice}${table(['البيت','الحساس','النوع','القيمة','وقت القياس لدى المورد','الاتصال'],rows)}<p class="details">قد تكون القراءة قديمة حتى لو ظهرت الآن. راجع وقت القياس وحالة الاتصال قبل التشغيل.</p>`);
 }
 function overview(){
   const latest=scoped(state.readings)[0];

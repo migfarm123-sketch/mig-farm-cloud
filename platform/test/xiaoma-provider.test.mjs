@@ -47,6 +47,28 @@ test('control mapping is explicit and input validation blocks unsafe values',()=
   assert.throws(()=>buildXiaomaControlPayload({...base,method:2,action:'forward'}),XiaomaApiError);
 });
 
+test('history uses the documented read endpoint and excludes empty measurements',async()=>{
+  const calls=[];
+  const fetchImpl=async(url,options)=>{
+    const path=new URL(url).pathname;
+    calls.push({path,body:JSON.parse(options.body)});
+    const data=path==='/v6/access_token/get'?{token:'test-token'}:[
+      {mean_number:'24.5',time:'2026-12-10 10:00:00'},
+      {mean_number:null,time:'2026-12-10 11:00:00'},
+      {mean_number:'',time:'2026-12-10 12:00:00'}
+    ];
+    return {ok:true,json:async()=>({error_code:0,data})};
+  };
+  const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl});
+  const points=await provider.fetchHistory({mac:'010203040506071',address:2,dataClass:'temperature',
+    startTime:'2026-12-09T00:00:00',stopTime:'2026-12-10T00:00:00',timeClass:'h',timeNumber:1});
+  assert.deepEqual(points,[{value:24.5,timeVendor:'2026-12-10 10:00:00'}]);
+  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/interval_day_one']);
+  assert.equal(calls[1].body.mac,'010203040506071');
+  assert.equal(calls[1].body.address,2);
+  assert.equal(calls[1].body.data_class,'temperature');
+});
+
 test('vendor errors are rejected without exposing raw vendor responses',async()=>{
   const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl:async()=>({ok:true,json:async()=>({error_code:401,msg:'private vendor detail'})})});
   await assert.rejects(provider.listDevices(),error=>error instanceof XiaomaApiError&&error.code==='VENDOR_REJECTED'&&!error.message.includes('private'));

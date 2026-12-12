@@ -69,6 +69,11 @@ function selectedSiteIds(url,allIds) {
   if (!allIds.includes(id)) return null;
   return [id];
 }
+function vendorDateMillis(value) {
+  if (typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value)) return null;
+  const millis=Date.parse(`${value}Z`);
+  return Number.isFinite(millis)&&new Date(millis).toISOString().slice(0,19)===value?millis:null;
+}
 function permittedRows(db,table,tenantId,ids,order,limit=100) {
   if (!ids.length) return [];
   const q=ids.map(()=>'?').join(',');
@@ -291,6 +296,24 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           }
           return json(res,200,{deviceId,readings:selected.map(row=>({...row,unit:device.vendor_unit||''})),connection});
         } catch (cause) {
+          if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+          throw cause;
+        }
+      }
+      if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/history$/.test(resource)) {
+        const deviceId=resource.split('/')[1],from=url.searchParams.get('from'),to=url.searchParams.get('to');
+        const start=vendorDateMillis(from),stop=vendorDateMillis(to),interval=url.searchParams.get('interval')||'h';
+        if (start===null||stop===null||stop<=start||stop-start>14*24*60*60*1000||!['h','d'].includes(interval)) return error(res,400,'INVALID_HISTORY_RANGE');
+        const device=db.prepare('SELECT id,site_id,vendor_mac,vendor_address,vendor_data_class,vendor_unit FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
+        if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
+        if (!device.vendor_mac||!device.vendor_data_class||device.vendor_address===null) return error(res,409,'SENSOR_NOT_LINKED');
+        try {
+          const rows=await provider.fetchHistory({mac:device.vendor_mac,address:device.vendor_address,
+            dataClass:device.vendor_data_class,startTime:from,stopTime:to,timeClass:interval,timeNumber:1});
+          return json(res,200,{deviceId,channel:device.vendor_data_class,unit:device.vendor_unit||'',from,to,interval,
+            points:rows.slice(-1000),truncated:rows.length>1000});
+        } catch(cause) {
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
           if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
           throw cause;
