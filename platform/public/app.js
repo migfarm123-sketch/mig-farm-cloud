@@ -2,7 +2,7 @@ const $=selector=>document.querySelector(selector);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const labels={admin:'لوحة إدارة MIG Farm',overview:'لوحة العميل',sites:'المزارع والبيوت',monitoring:'القراءات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
 const roleLabels={owner:'وصول كامل للعميل',engineer:'فني',worker:'عميل',viewer:'مشاهد',support:'دعم MIG'};
-const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveError:'',tenantId:null,view:'overview',siteId:'',controlMode:'switch',selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
+const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveError:'',historyDeviceId:'',historyFrom:'',historyTo:'',historyInterval:'d',historyPoints:null,historyUnit:'',historyError:'',historyLoading:false,tenantId:null,view:'overview',siteId:'',controlMode:'switch',selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
 let toastTimer;
 function toast(message){const node=$('#toast');node.textContent=message;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,5000)}
 async function api(path,options={}){
@@ -24,7 +24,7 @@ const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح
 const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير متاح';
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
 const deviceStatus=device=>{const connection=state.liveSnapshot?.connections.find(item=>item.mac===device.vendor_mac);return connection?connection.online===true?'online':connection.online===false?'offline':'unknown':device.connection_status};
-function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -41,6 +41,7 @@ async function loadTenants(){
 async function loadTenant(){
   state.live=null;
   state.liveSnapshot=null;state.liveError='';
+  state.historyPoints=null;state.historyDeviceId='';state.historyError='';
   const paths=['farms','sites','devices','readings','alerts','commands'];
   const results=await Promise.all(paths.map(path=>api(scope(path))));
   for(let i=0;i<paths.length;i++)state[paths[i]]=results[i][paths[i]];
@@ -126,7 +127,13 @@ function alertsView(){
 function historyView(){
   const readings=scoped(state.readings).map(r=>`<tr><td>قراءة ${escapeHtml(r.channel)}</td><td>${escapeHtml(siteName(r.site_id))}</td><td>${date(r.measured_at)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td></tr>`);
   const commands=scoped(state.commands).map(c=>`<tr><td>أمر ${escapeHtml(c.action)}</td><td>${escapeHtml(siteName(c.site_id))}</td><td>${date(c.created_at)}</td><td>${badge(c.state)}</td></tr>`);
-  return page('السجل','القراءات والأوامر المتاحة لحسابك فقط.',`<div class="toolbar">${siteSelect()}<button id="export-csv" class="secondary" type="button">تصدير القراءات CSV</button></div>${panel('الأحداث',table(['الحدث','البيت','التوقيت','النتيجة'],[...readings,...commands]))}${owner()?panel('سجل التدقيق',table(['الإجراء','المستخدم','الوقت'],state.audit.map(a=>`<tr><td>${escapeHtml(a.action)}</td><td>${escapeHtml(a.actor_user_id)}</td><td>${date(a.created_at)}</td></tr>`))):''}`);
+  const sensors=scoped(state.devices).filter(device=>device.vendor_data_class);
+  const today=new Date(),start=new Date(today.getTime()-7*24*60*60*1000);
+  const from=state.historyFrom||start.toISOString().slice(0,10),to=state.historyTo||today.toISOString().slice(0,10);
+  const historyForm=sensors.length?`<form id="vendor-history-form" class="form-grid"><label>الحساس / Sensor<select name="deviceId" required>${sensors.map(device=>`<option value="${device.id}" ${device.id===state.historyDeviceId?'selected':''}>${escapeHtml(siteName(device.site_id))} · ${escapeHtml(device.name)}</option>`).join('')}</select></label><label>من / From<input type="date" name="from" value="${escapeHtml(from)}" required></label><label>إلى / To<input type="date" name="to" value="${escapeHtml(to)}" required></label><label>التجميع / Interval<select name="interval"><option value="d" ${state.historyInterval==='d'?'selected':''}>يومي / Daily</option><option value="h" ${state.historyInterval==='h'?'selected':''}>كل ساعة / Hourly</option></select></label><div class="actions"><button class="primary" ${state.historyLoading?'disabled':''}>${state.historyLoading?'جارٍ التحميل…':'عرض سجل المورد / Load history'}</button></div></form>`:'<p class="details">لا توجد حساسات Xiaoma مرتبطة بهذا البيت.</p>';
+  const points=state.historyPoints?.map(point=>`<tr><td>${escapeHtml(point.timeVendor||'—')}</td><td>${escapeHtml(point.value)} ${escapeHtml(state.historyUnit)}</td></tr>`)||[];
+  const historyBody=historyForm+(state.historyError?`<div class="notice warn">${escapeHtml(state.historyError)}</div>`:'')+(state.historyPoints?table(['وقت القياس لدى المورد','القيمة'],points):'');
+  return page('السجل','القراءات والأوامر المتاحة لحسابك فقط.',`<div class="toolbar">${siteSelect()}<button id="export-csv" class="secondary" type="button">تصدير القراءات CSV</button></div>${panel('سجل الحساسات من Xiaoma / Sensor history',historyBody)}${panel('الأحداث',table(['الحدث','البيت','التوقيت','النتيجة'],[...readings,...commands]))}${owner()?panel('سجل التدقيق',table(['الإجراء','المستخدم','الوقت'],state.audit.map(a=>`<tr><td>${escapeHtml(a.action)}</td><td>${escapeHtml(a.actor_user_id)}</td><td>${date(a.created_at)}</td></tr>`))):''}`);
 }
 function usersView(){
   if(!owner())return page('المستخدمون','لا توجد صلاحية لهذه الصفحة.','');
@@ -143,6 +150,22 @@ function formData(form){return Object.fromEntries(new FormData(form).entries())}
 async function submitForm(event){
   event.preventDefault();const form=event.target;
   try{
+    if(form.id==='vendor-history-form'){
+      const values=formData(form),sensor=scoped(state.devices).find(device=>device.id===values.deviceId&&device.vendor_data_class);
+      if(!sensor)throw new Error('الحساس غير متاح لهذا البيت');
+      const fromDate=new Date(`${values.from}T00:00:00Z`),toDate=new Date(`${values.to}T00:00:00Z`);
+      toDate.setUTCDate(toDate.getUTCDate()+1);
+      if(!Number.isFinite(fromDate.getTime())||!Number.isFinite(toDate.getTime())||toDate<=fromDate||toDate-fromDate>14*24*60*60*1000)throw new Error('اختَر فترة من يوم إلى 14 يومًا');
+      const tenantId=state.tenantId;
+      state.historyDeviceId=sensor.id;state.historyFrom=values.from;state.historyTo=values.to;state.historyInterval=values.interval;state.historyPoints=null;state.historyError='';state.historyLoading=true;render();
+      try{
+        const query=new URLSearchParams({from:`${values.from}T00:00:00`,to:toDate.toISOString().slice(0,19),interval:values.interval});
+        const result=await api(`/api/tenants/${tenantId}/devices/${sensor.id}/history?${query}`);
+        if(state.tenantId===tenantId){state.historyPoints=result.points;state.historyUnit=result.unit}
+      }catch(error){if(state.tenantId===tenantId)state.historyError=`تعذر جلب سجل المورد: ${error.message}`}
+      finally{state.historyLoading=false;render()}
+      return;
+    }
     if(form.id==='login-form'){
       const credentials=formData(form);await post('/api/login',credentials);$('#login-error').textContent='';form.reset();state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants();return;
     }
@@ -198,7 +221,7 @@ document.addEventListener('submit',submitForm);
 document.addEventListener('input',event=>{if(event.target.id==='opening-degree')state.openingDegree=event.target.value});
 document.addEventListener('change',async event=>{
   if(event.target.id==='tenant-select'){state.tenantId=event.target.value;state.siteId='';try{await loadTenant()}catch(error){toast(error.message)}}
-  if(event.target.id==='site-filter'){state.siteId=event.target.value;state.live=null;state.selectedDeviceIds.clear();render()}
+  if(event.target.id==='site-filter'){state.siteId=event.target.value;state.live=null;state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.selectedDeviceIds.clear();render()}
   if(event.target.id==='select-all-devices'){state.selectedDeviceIds=event.target.checked?new Set(visibleControlDevices().map(d=>d.id)):new Set();render()}
   if(event.target.matches('[data-select-device]')){if(event.target.checked)state.selectedDeviceIds.add(event.target.dataset.selectDevice);else state.selectedDeviceIds.delete(event.target.dataset.selectDevice);render()}
 });
