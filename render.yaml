@@ -1,12 +1,6 @@
-databases:
-  - name: mig-farm-cloud-db
-    plan: free
-    region: frankfurt
-    postgresMajorVersion: 17
-
 services:
   - type: web
-    name: mig-farm-cloud-1g94
+    name: mig-farm-cloud
     runtime: node
     plan: free
     region: frankfurt
