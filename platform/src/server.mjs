@@ -4,9 +4,11 @@ import { createApp } from './app.mjs';
 import { createXiaomaProvider } from './xiaoma-provider.mjs';
 import { ensurePlatformOwner } from './bootstrap-owner.mjs';
 
-const db=openDatabase(resolve(process.env.MIG_DATABASE_PATH||'data/mig-farm-cloud.sqlite'));
+const db=process.env.DATABASE_URL
+  ? await (await import('./postgres-db.mjs')).openPostgresDatabase(process.env.DATABASE_URL)
+  : openDatabase(resolve(process.env.MIG_DATABASE_PATH||'data/mig-farm-cloud.sqlite'));
 if (process.env.MIG_BOOTSTRAP_OWNER_EMAIL||process.env.MIG_BOOTSTRAP_OWNER_PASSWORD||process.env.NODE_ENV==='production') {
-  ensurePlatformOwner(db,{
+  await ensurePlatformOwner(db,{
     email:process.env.MIG_BOOTSTRAP_OWNER_EMAIL,
     password:process.env.MIG_BOOTSTRAP_OWNER_PASSWORD
   });

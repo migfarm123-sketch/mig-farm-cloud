@@ -13,5 +13,10 @@ export function openDatabase(path = ':memory:') {
   })) if(!columns.has(name)) db.exec(`ALTER TABLE devices ADD COLUMN ${name} ${type}`);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS devices_vendor_identity ON devices(vendor_device_id) WHERE vendor_device_id IS NOT NULL');
   db.exec('CREATE INDEX IF NOT EXISTS devices_vendor_mac ON devices(vendor_mac)');
+  db.transaction = async work => {
+    db.exec('BEGIN');
+    try { const result = await work(); db.exec('COMMIT'); return result; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  };
   return db;
 }

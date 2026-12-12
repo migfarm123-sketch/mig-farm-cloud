@@ -109,9 +109,12 @@ function vendorReadingsPanel(){
 }
 function overview(){
   const latest=scoped(state.readings)[0];
-  const vendorCount=scoped(state.liveSnapshot?.readings||[]).length;
+  const vendorReadings=scoped(state.liveSnapshot?.readings||[]);
+  const vendorCount=vendorReadings.length;
+  const allReadingsOld=vendorCount>0&&vendorReadings.every(staleVendorReading);
+  const overviewNotice=allReadingsOld?'كل قياسات المورد المعروضة أقدم من يوم. اتصال الوحدة لا يعني وصول قياسات جديدة. / All displayed measurements are over a day old; the unit connection does not mean new readings are arriving.':vendorCount||latest?'راجع توقيت كل قراءة وحالة الجهاز قبل اتخاذ قرار تشغيل. / Check measurement time and device status before operating.':'بانتظار ربط جهازك وجلب قراءاته من Xiaoma. / Waiting for device readings.';
   return page('أجهزتي وقراءاتي','القراءات والأوامر الخاصة بالأجهزة المسجلة على حسابك فقط.',
-    `<div class="notice warn">${vendorCount||latest?'راجع توقيت كل قراءة وحالة الجهاز قبل اتخاذ قرار تشغيل.':'بانتظار ربط جهازك وجلب قراءاته من Xiaoma.'}</div><div class="grid">
+    `<div class="notice warn">${overviewNotice}</div><div class="grid">
     <div class="card"><small>أجهزتي</small><strong>${state.devices.length}</strong></div><div class="card"><small>آخر قراءات المورد</small><strong>${vendorCount}</strong></div><div class="card"><small>الأجهزة المتصلة</small><strong>${state.devices.filter(d=>deviceStatus(d)==='online').length}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
     ${panel('آخر قراءة محفوظة في المنصة',latest?`<div class="row"><strong>${escapeHtml(latest.channel)}: ${escapeHtml(latest.value)} ${escapeHtml(latest.unit)}</strong><span class="details">${freshness(latest)}</span></div><p class="details">${escapeHtml(siteName(latest.site_id))} · وصولها: ${date(latest.received_at)}</p>`:'<p class="details">لا توجد قراءة مخزنة بعد. قراءات المورد تظهر في الجدول التالي.</p>')}
     ${vendorReadingsPanel()}
