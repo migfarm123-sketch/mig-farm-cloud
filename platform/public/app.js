@@ -105,20 +105,21 @@ function vendorReadingsPanel(){
   const rows=visible.map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${escapeHtml(r.measured_at_vendor||'—')} ${staleVendorReading(r)?'<span class="badge sent">قديمة / Outdated</span>':''}</td><td>${r.online===true?'متصل':r.online===false?'غير متصل':'غير معروف'}</td></tr>`);
   const staleNotice=visible.some(staleVendorReading)?'<div class="notice warn">القراءات المعروضة أقدم من يوم؛ حالة الاتصال لا تعني أن القياسات حديثة. / Readings are over a day old; connection status does not mean measurements are current.</div>':'';
   const message=state.liveError?`<p class="details">تعذر تحديث قراءات Xiaoma: ${escapeHtml(state.liveError)}</p>`:state.liveSnapshot?'':'<p class="details">جارٍ طلب آخر قراءات المورد…</p>';
-  return panel('آخر قراءات Xiaoma / Latest readings',`<div class="toolbar"><button id="refresh-vendor-readings" class="secondary" type="button">تحديث القراءات / Refresh</button></div>${message}${staleNotice}${table(['البيت','الحساس','النوع','القيمة','وقت القياس لدى المورد','الاتصال'],rows)}<p class="details">قد تكون القراءة قديمة حتى لو ظهرت الآن. راجع وقت القياس وحالة الاتصال قبل التشغيل.</p>`);
+  return panel('آخر قراءات Xiaoma / Latest readings',`<div class="toolbar"><button id="refresh-vendor-readings" class="secondary" type="button">تحديث القراءات / Refresh</button></div>${message}${staleNotice}${table(['البيت','الحساس','النوع','القيمة','وقت القياس لدى المورد','اتصال الوحدة'],rows)}<p class="details">قد تكون القراءة قديمة حتى لو ظهرت الآن. راجع وقت القياس وحالة الاتصال قبل التشغيل.</p>`);
 }
 function overview(){
   const latest=scoped(state.readings)[0];
   const vendorReadings=scoped(state.liveSnapshot?.readings||[]);
   const vendorCount=vendorReadings.length;
+  const onlineUnits=new Set((state.liveSnapshot?.connections||[]).filter(item=>item.online===true).map(item=>item.mac)).size;
   const allReadingsOld=vendorCount>0&&vendorReadings.every(staleVendorReading);
   const overviewNotice=allReadingsOld?'كل قياسات المورد المعروضة أقدم من يوم. اتصال الوحدة لا يعني وصول قياسات جديدة. / All displayed measurements are over a day old; the unit connection does not mean new readings are arriving.':vendorCount||latest?'راجع توقيت كل قراءة وحالة الجهاز قبل اتخاذ قرار تشغيل. / Check measurement time and device status before operating.':'بانتظار ربط جهازك وجلب قراءاته من Xiaoma. / Waiting for device readings.';
   return page('أجهزتي وقراءاتي','القراءات والأوامر الخاصة بالأجهزة المسجلة على حسابك فقط.',
     `<div class="notice warn">${overviewNotice}</div><div class="grid">
-    <div class="card"><small>أجهزتي</small><strong>${state.devices.length}</strong></div><div class="card"><small>آخر قراءات المورد</small><strong>${vendorCount}</strong></div><div class="card"><small>الأجهزة المتصلة</small><strong>${state.devices.filter(d=>deviceStatus(d)==='online').length}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
+    <div class="card"><small>أجهزتي</small><strong>${state.devices.length}</strong></div><div class="card"><small>آخر قراءات المورد</small><strong>${vendorCount}</strong></div><div class="card"><small>وحدات المورد المتصلة</small><strong>${onlineUnits}</strong></div><div class="card"><small>التنبيهات غير المقروءة</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
     ${panel('آخر قراءة محفوظة في المنصة',latest?`<div class="row"><strong>${escapeHtml(latest.channel)}: ${escapeHtml(latest.value)} ${escapeHtml(latest.unit)}</strong><span class="details">${freshness(latest)}</span></div><p class="details">${escapeHtml(siteName(latest.site_id))} · وصولها: ${date(latest.received_at)}</p>`:'<p class="details">لا توجد قراءة مخزنة بعد. قراءات المورد تظهر في الجدول التالي.</p>')}
     ${vendorReadingsPanel()}
-    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>${badge(deviceStatus(d))}</p><button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
+    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>حالة الوحدة: ${badge(deviceStatus(d))}</p><button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
 }
 function vendorDiagnosisPanel(){
   const sensors=scoped(state.devices).filter(device=>device.vendor_mac&&device.vendor_data_class);
