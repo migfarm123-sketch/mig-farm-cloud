@@ -333,14 +333,20 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/history$/.test(resource)) {
         const deviceId=resource.split('/')[1],from=url.searchParams.get('from'),to=url.searchParams.get('to');
         const start=vendorDateMillis(from),stop=vendorDateMillis(to),interval=url.searchParams.get('interval')||'h';
-        if (start===null||stop===null||stop<=start||stop-start>14*24*60*60*1000||!['h','d'].includes(interval)) return error(res,400,'INVALID_HISTORY_RANGE');
+        const precision=url.searchParams.get('precision')==='1';
+        const invalidPrecision=url.searchParams.has('precision')&&!['0','1'].includes(url.searchParams.get('precision'));
+        const invalidRange=start===null||stop===null||stop<=start;
+        const invalidWindow=!invalidRange&&(precision
+          ? stop-start>24*60*60*1000||start<now()-24*60*60*1000||stop>now()+5*60*1000||interval!=='h'
+          : stop-start>14*24*60*60*1000||!['h','d'].includes(interval));
+        if (invalidPrecision||invalidRange||invalidWindow) return error(res,400,'INVALID_HISTORY_RANGE');
         const device=await db.prepare('SELECT id,site_id,vendor_mac,vendor_address,vendor_data_class,vendor_unit FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
         if (!device.vendor_mac||!device.vendor_data_class||device.vendor_address===null) return error(res,409,'SENSOR_NOT_LINKED');
         try {
           const rows=await provider.fetchHistory({mac:device.vendor_mac,address:device.vendor_address,
-            dataClass:device.vendor_data_class,startTime:from,stopTime:to,timeClass:interval,timeNumber:1});
-          return json(res,200,{deviceId,channel:device.vendor_data_class,unit:device.vendor_unit||'',from,to,interval,
+            dataClass:device.vendor_data_class,startTime:from,stopTime:to,timeClass:interval,timeNumber:1,...(precision?{highPrecision:true}:{})});
+          return json(res,200,{deviceId,channel:device.vendor_data_class,unit:device.vendor_unit||'',from,to,interval,precision,
             points:rows.slice(-1000),truncated:rows.length>1000});
         } catch(cause) {
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
@@ -518,3 +524,4 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
     }
   });
 }
+
