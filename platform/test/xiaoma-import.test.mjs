@@ -102,10 +102,19 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal(history.status,200);
     assert.deepEqual(history.data.points,[{value:22,timeVendor:'2026-12-10 09:00:00'}]);
     assert.deepEqual(historyCalls,[{mac,address:2,dataClass:'temperature',startTime:'2026-12-09T00:00:00',stopTime:'2026-12-10T00:00:00',timeClass:'h',timeNumber:1}]);
+    const preciseQuery='?from=2026-12-10T00%3A00%3A00&to=2026-12-10T10%3A00%3A00&interval=h&precision=1';
+    const precise=await request(base,historyPath+preciseQuery,{cookie:customer});
+    assert.equal(precise.status,200);
+    assert.equal(precise.data.precision,true);
+    assert.deepEqual(historyCalls[1],{mac,address:2,dataClass:'temperature',startTime:'2026-12-10T00:00:00',stopTime:'2026-12-10T10:00:00',timeClass:'h',timeNumber:1,highPrecision:true});
+    assert.equal((await request(base,historyPath+preciseQuery,{cookie:other})).status,404);
+    assert.equal((await request(base,historyPath+'?from=2026-12-09T00%3A00%3A00&to=2026-12-10T10%3A00%3A00&interval=h&precision=1',{cookie:customer})).status,400);
+    assert.equal((await request(base,historyPath+'?from=2026-12-10T00%3A00%3A00&to=2026-12-10T10%3A00%3A00&interval=d&precision=1',{cookie:customer})).status,400);
+    assert.equal((await request(base,historyPath+'?from=2026-12-10T00%3A00%3A00&to=2026-12-10T10%3A00%3A00&precision=bad',{cookie:customer})).status,400);
     assert.equal((await request(base,historyPath+historyQuery,{cookie:other})).status,404);
     assert.equal((await request(base,historyPath+'?from=2026-12-10T00%3A00%3A00&to=2026-12-09T00%3A00%3A00',{cookie:customer})).status,400);
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/devices/${switchDevice.id}/history`+historyQuery,{cookie:customer})).status,409);
-    assert.equal(historyCalls.length,1);
+    assert.equal(historyCalls.length,2);
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:other})).status,404);
     assert.equal((await request(base,`/api/tenants/${ids.otherTenant}/live`,{cookie:other})).data.readings.length,0);
     assert.equal(sent,0);
@@ -140,3 +149,4 @@ test('existing device databases receive the supplier identity columns',()=>{
     migrated.close();
   } finally {rmSync(dir,{recursive:true,force:true})}
 });
+
