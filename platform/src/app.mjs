@@ -313,6 +313,23 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           throw cause;
         }
       }
+      if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/control-status$/.test(resource)) {
+        const deviceId=resource.split('/')[1];
+        const device=await db.prepare('SELECT id,site_id,vendor_mac,vendor_address,vendor_class_id,vendor_data_class FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
+        if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
+        if (!device.vendor_mac||device.vendor_address===null||device.vendor_class_id===null||device.vendor_data_class) return error(res,409,'CONTROL_NOT_LINKED');
+        try {
+          const [status,connection]=await Promise.all([
+            provider.getControlStatus({mac:device.vendor_mac,address:device.vendor_address,deviceClassId:device.vendor_class_id}),
+            provider.getOnlineStatus({mac:device.vendor_mac})
+          ]);
+          return json(res,200,{deviceId,statusCode:status.statusCode,connection});
+        } catch (cause) {
+          if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+          throw cause;
+        }
+      }
       if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/history$/.test(resource)) {
         const deviceId=resource.split('/')[1],from=url.searchParams.get('from'),to=url.searchParams.get('to');
         const start=vendorDateMillis(from),stop=vendorDateMillis(to),interval=url.searchParams.get('interval')||'h';

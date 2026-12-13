@@ -9,5 +9,8 @@ export const unconfiguredProvider = {
   async sendCommand() { throw new ProviderUnavailable(); },
   async getCommandStatus() { throw new ProviderUnavailable(); },
   async fetchReadings() { throw new ProviderUnavailable(); },
+  async getOnlineStatus() { throw new ProviderUnavailable(); },
+  async getControlStatus() { throw new ProviderUnavailable(); },
+  async fetchHistory() { throw new ProviderUnavailable(); },
   async listDevices() { throw new ProviderUnavailable(); }
 };

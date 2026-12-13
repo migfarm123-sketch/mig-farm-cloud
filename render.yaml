@@ -22,7 +22,9 @@ services:
       - key: MIG_COOKIE_SECURE
         value: "1"
       - key: MIG_XIAOMA_COMMANDS_ENABLED
-        value: "0"
+        sync: false
+      - key: MIG_XIAOMA_ALLOWED_DEVICE_IDS
+        sync: false
       - key: MIG_BOOTSTRAP_OWNER_EMAIL
         sync: false
       - key: MIG_BOOTSTRAP_OWNER_PASSWORD

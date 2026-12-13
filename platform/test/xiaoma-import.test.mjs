@@ -42,6 +42,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
   insert(db,'user_sites',{tenant_id:ids.tenant,user_id:ids.customer,site_id:ids.site});
   insert(db,'user_sites',{tenant_id:ids.otherTenant,user_id:ids.other,site_id:ids.otherSite});
   let sent=0;
+  const statusCalls=[];
   const historyCalls=[];
   const provider={
     async listDevices(){return rows},
@@ -52,6 +53,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
       {mac,address:1,dataClass:'soil_temperature',value:19,measuredAtVendor:'2026-12-10 09:30:00'}
     ]},
     async getOnlineStatus(){return {mac,online:true,onlineTimeVendor:'2026-12-10 09:31:00'}},
+    async getControlStatus(query){statusCalls.push(query);return {statusCode:5}},
     async fetchHistory(query){historyCalls.push(query);return [{value:22,timeVendor:'2026-12-10 09:00:00'}]},
     async sendCommand(){sent++;throw new Error('Must not send')}
   };
@@ -75,14 +77,23 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal(devices.find(item=>item.name==='cooling pad').vendor_class_id,1006);
     assert.equal(devices.find(item=>item.name==='Shade').vendor_class_id,1007);
     const switchDevice=devices.find(item=>item.name==='cooling pad');
+    const shadeDevice=devices.find(item=>item.name==='Shade');
     assert.equal(switchDevice.command_enabled,false);
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'unapproved-switch'},body:{deviceId:switchDevice.id,action:'open'}})).status,409);
+    const switchStatusPath=`/api/tenants/${ids.tenant}/devices/${switchDevice.id}/control-status`;
+    const switchStatus=await request(base,switchStatusPath,{cookie:customer});
+    assert.equal(switchStatus.status,200);
+    assert.equal(switchStatus.data.statusCode,5);
+    assert.equal(switchStatus.data.connection.online,true);
+    assert.deepEqual(statusCalls,[{mac,address:1,deviceClassId:1006}]);
+    assert.equal((await request(base,switchStatusPath,{cookie:other})).status,404);
     const live=await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:customer});
     assert.equal(live.status,200);
     assert.equal(live.data.readings.length,3);
     assert.equal(live.data.readings.find(item=>item.channel==='temperature').value,24);
     assert.equal(live.data.connections[0].online,true);
     const sensor=devices.find(item=>item.vendor_data_class==='temperature');
+    assert.equal((await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/control-status`,{cookie:customer})).status,409);
     const detail=await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/live`,{cookie:customer});
     assert.equal(detail.data.readings.length,1);
     const historyPath=`/api/tenants/${ids.tenant}/devices/${sensor.id}/history`;
@@ -98,6 +109,16 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:other})).status,404);
     assert.equal((await request(base,`/api/tenants/${ids.otherTenant}/live`,{cookie:other})).data.readings.length,0);
     assert.equal(sent,0);
+    provider.isCommandAllowed=(identity,method)=>identity===switchDevice.vendor_device_id&&method===2;
+    provider.sendCommand=async command=>{sent++;assert.equal(command.action,'open');return {accepted:true,confirmed:false,providerCommandId:null}};
+    const enabledDevices=(await request(base,`/api/tenants/${ids.tenant}/devices`,{cookie:customer})).data.devices;
+    assert.equal(enabledDevices.find(item=>item.id===switchDevice.id).command_enabled,true);
+    assert.equal(enabledDevices.find(item=>item.id===shadeDevice.id).command_enabled,false);
+    assert.equal((await request(base,`/api/tenants/${ids.tenant}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'still-locked-shade'},body:{deviceId:shadeDevice.id,action:'collapse'}})).status,409);
+    const command=await request(base,`/api/tenants/${ids.tenant}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'approved-switch'},body:{deviceId:switchDevice.id,action:'open'}});
+    assert.equal(command.status,202);
+    assert.equal(command.data.command.state,'sent');
+    assert.equal(sent,1);
   } finally {await new Promise(resolve=>app.close(resolve));db.close()}
 });
 
