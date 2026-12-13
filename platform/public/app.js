@@ -173,7 +173,9 @@ function controlStatusMarkup(device){
   if(!status)return '<p class="details">حالة التحكم لدى المورد لم تُفحص بعد / Status not checked</p>';
   if(status.loading)return '<p class="details">جارٍ قراءة حالة الجهاز… / Checking status…</p>';
   if(status.error)return `<p class="details">تعذر قراءة حالة الجهاز: ${escapeHtml(status.error)}</p>`;
-  return `<p class="details">كود حالة Xiaoma: ${escapeHtml(status.statusCode??'—')} · ${escapeHtml(status.checkedAt)}<br>الكود الخام لا يؤكد تنفيذ أمر جديد / Raw status does not confirm a new command.</p>`;
+  const meanings=Number(device.vendor_method)===2?{5:'مفتوح / Open',6:'مغلق / Closed'}:Number(device.vendor_method)===3?{1:'اتجاه أمامي / Forward',2:'اتجاه عكسي / Reverse',3:'متوقف / Stopped'}:{};
+  const meaning=meanings[status.statusCode]||'غير معروف / Unknown';
+  return `<p class="details">حالة Xiaoma: <strong>${escapeHtml(meaning)}</strong> · كود ${escapeHtml(status.statusCode??'—')} · ${escapeHtml(status.checkedAt)}<br>قراءة الحالة لا تثبت تنفيذ أمر جديد / Status does not confirm a new command.</p>`;
 }
 function control(){
   const devices=visibleControlDevices(),mode=controlModes[state.controlMode],selected=devices.filter(d=>state.selectedDeviceIds.has(d.id));
