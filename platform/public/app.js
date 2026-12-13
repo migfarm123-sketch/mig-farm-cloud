@@ -77,9 +77,15 @@ async function diagnoseVendor(){
     const snapshot=await api(`/api/tenants/${tenantId}/live${siteId?`?siteId=${encodeURIComponent(siteId)}`:''}`);
     const end=new Date(),start=new Date(end.getTime()-7*24*60*60*1000);
     const query=new URLSearchParams({from:start.toISOString().slice(0,19),to:end.toISOString().slice(0,19),interval:'d'});
+    const preciseStart=new Date(end.getTime()-12*60*60*1000);
+    const preciseQuery=new URLSearchParams({from:preciseStart.toISOString().slice(0,19),to:end.toISOString().slice(0,19),interval:'h',precision:'1'});
     const histories=await Promise.all(sensors.map(async device=>{
-      try{const result=await api(`/api/tenants/${tenantId}/devices/${device.id}/history?${query}`);return {recentCount:result.points.length,historyError:''}}
-      catch(error){return {recentCount:null,historyError:error.message}}
+      const path=`/api/tenants/${tenantId}/devices/${device.id}/history?`;
+      const [daily,precise]=await Promise.allSettled([api(path+query),api(path+preciseQuery)]);
+      return {recentCount:daily.status==='fulfilled'?daily.value.points.length:null,
+        historyError:daily.status==='rejected'?daily.reason.message:'',
+        preciseCount:precise.status==='fulfilled'?precise.value.points.length:null,
+        preciseError:precise.status==='rejected'?precise.reason.message:''};
     }));
     if(state.tenantId!==tenantId||state.siteId!==siteId)return;
     state.liveSnapshot=snapshot;
@@ -138,9 +144,9 @@ function overview(){
 function vendorDiagnosisPanel(){
   const sensors=scoped(state.devices).filter(device=>device.vendor_mac&&device.vendor_data_class);
   const button=`<button id="diagnose-vendor" class="secondary" type="button" ${!sensors.length||state.diagnosisLoading?'disabled':''}>${state.diagnosisLoading?'جارٍ فحص الحساسات…':'فحص قراءات Xiaoma / Diagnose readings'}</button>`;
-  const rows=(state.diagnosis?.rows||[]).map(row=>`<tr><td>${escapeHtml(row.siteName)}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.mac)}</td><td>${row.online===true?'متصل':row.online===false?'غير متصل':'غير معروف'}</td><td>${escapeHtml(row.onlineTime||'—')}</td><td>${escapeHtml(row.measuredAt||'—')}</td><td>${row.historyError?escapeHtml(row.historyError):escapeHtml(row.recentCount)}</td><td><span class="badge ${row.isStale?'failed':row.measuredAt?'online':'unknown'}">${row.isStale?'قراءة قديمة':row.measuredAt?'قراءة حديثة':'بلا قراءة'}</span></td></tr>`);
+  const rows=(state.diagnosis?.rows||[]).map(row=>`<tr><td>${escapeHtml(row.siteName)}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.mac)}</td><td>${row.online===true?'متصل':row.online===false?'غير متصل':'غير معروف'}</td><td>${escapeHtml(row.onlineTime||'—')}</td><td>${escapeHtml(row.measuredAt||'—')}</td><td>${row.historyError?escapeHtml(row.historyError):escapeHtml(row.recentCount)}</td><td>${row.preciseError?escapeHtml(row.preciseError):escapeHtml(row.preciseCount)}</td><td><span class="badge ${row.isStale?'failed':row.measuredAt?'online':'unknown'}">${row.isStale?'قراءة قديمة':row.measuredAt?'قراءة حديثة':'بلا قراءة'}</span></td></tr>`);
   const warning=state.diagnosis?.rows?.some(row=>row.isStale)?'<div class="notice warn">اتصال الوحدة لا يثبت وصول قياسات جديدة. إذا ظل السجل الحديث فارغًا، راجع اتصال الجهاز ورفع البيانات مع Xiaoma قبل تشغيل أي أمر.</div>':'';
-  return panel('تشخيص تحديث البيانات / Telemetry diagnosis',`<div class="toolbar">${button}</div><p class="details">فحص للقراءة الحالية وسجل آخر 7 أيام للحساسات المرتبطة بهذا العميل فقط. لا يرسل أوامر للجهاز.</p>${state.diagnosisError?`<div class="notice warn">${escapeHtml(state.diagnosisError)}</div>`:''}${state.diagnosis?`<p class="details">وقت الفحص: ${date(state.diagnosis.checkedAt)}</p>${warning}${table(['البيت','الحساس','MAC','الاتصال','وقت الاتصال لدى المورد','آخر قياس','نقاط السجل الحديث','الحالة'],rows)}`:''}`);
+  return panel('تشخيص تحديث البيانات / Telemetry diagnosis',`<div class="toolbar">${button}</div><p class="details">فحص آخر قراءة، سجل 7 أيام، وسجل Xiaoma عالي الدقة لآخر 12 ساعة للحساسات المرتبطة بهذا العميل فقط. وقت آخر قياس هو المرجع لتحديد حداثة القراءة. لا يرسل أوامر للجهاز.</p>${state.diagnosisError?`<div class="notice warn">${escapeHtml(state.diagnosisError)}</div>`:''}${state.diagnosis?`<p class="details">وقت الفحص: ${date(state.diagnosis.checkedAt)}</p>${warning}${table(['البيت','الحساس','MAC','الاتصال','وقت الاتصال لدى المورد','آخر قياس','صفوف 7 أيام','صفوف 12 ساعة','الحالة'],rows)}`:''}`);
 }
 function adminView(){
   const customerRows=state.adminCustomers.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${c.user_count}</td><td>${c.device_count}</td><td><button class="secondary" type="button" data-open-customer="${c.id}">فتح العميل</button></td></tr>`);
