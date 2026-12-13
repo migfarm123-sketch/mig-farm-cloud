@@ -101,6 +101,15 @@ function siteSelect(){return `<select id="site-filter" aria-label="تصفية ح
 function freshness(reading){if(!reading)return 'لا توجد قراءة';const age=Date.now()-Date.parse(reading.measured_at);return age>60*60*1000?`قديمة · ${date(reading.measured_at)}`:`${date(reading.measured_at)}`}
 function staleVendorReading(reading){const measured=Date.parse(reading.measured_at_vendor);return Number.isFinite(measured)&&Date.now()-measured>24*60*60*1000}
 function freshVendorReading(reading){const measured=Date.parse(reading?.measured_at_vendor);const age=Date.now()-measured;return Number.isFinite(measured)&&age>=-5*60*1000&&age<=24*60*60*1000}
+function sensorReadingStatus(device){
+  if(!device.vendor_data_class)return '';
+  if(state.liveError)return '<p class="details">تعذر فحص قراءة الحساس / Sensor reading unavailable</p>';
+  if(!state.liveSnapshot)return '<p class="details">جارٍ فحص قراءة الحساس… / Checking sensor…</p>';
+  const reading=state.liveSnapshot.readings.find(item=>item.device_id===device.id);
+  const fresh=freshVendorReading(reading);
+  const label=fresh?'قراءة حديثة / Fresh reading':reading?'قراءة قديمة / Stale reading':'بلا قراءة / No reading';
+  return `<p class="details">حالة القراءة: <span class="badge ${fresh?'online':'sent'}">${label}</span>${reading?.measured_at_vendor?`<br>آخر قياس: ${escapeHtml(reading.measured_at_vendor)}`:''}</p>`;
+}
 function vendorReadingsPanel(){
   const visible=scoped(state.liveSnapshot?.readings||[]);
   const rows=visible.map(r=>`<tr><td>${escapeHtml(siteName(r.site_id))}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.channel)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td><td>${escapeHtml(r.measured_at_vendor||'—')} ${staleVendorReading(r)?'<span class="badge sent">قديمة / Outdated</span>':''}</td><td>${r.online===true?'متصل':r.online===false?'غير متصل':'غير معروف'}</td></tr>`);
@@ -113,15 +122,17 @@ function overview(){
   const vendorReadings=scoped(state.liveSnapshot?.readings||[]);
   const vendorCount=vendorReadings.length;
   const freshCount=vendorReadings.filter(freshVendorReading).length;
+  const sensors=scoped(state.devices).filter(device=>device.vendor_data_class);
+  const sensorsWithoutFresh=state.liveSnapshot?sensors.filter(device=>!vendorReadings.some(reading=>reading.device_id===device.id&&freshVendorReading(reading))).length:null;
   const onlineUnits=new Set((state.liveSnapshot?.connections||[]).filter(item=>item.online===true).map(item=>item.mac)).size;
   const allReadingsOld=vendorCount>0&&vendorReadings.every(staleVendorReading);
   const overviewNotice=allReadingsOld?'كل قياسات المورد المعروضة أقدم من يوم. اتصال الوحدة لا يعني وصول قياسات جديدة. / All displayed measurements are over a day old; the unit connection does not mean new readings are arriving.':vendorCount||latest?'راجع توقيت كل قراءة وحالة الجهاز قبل اتخاذ قرار تشغيل. / Check measurement time and device status before operating.':'بانتظار ربط جهازك وجلب قراءاته من Xiaoma. / Waiting for device readings.';
   return page('أجهزتي وقراءاتي','القراءات والأوامر الخاصة بالأجهزة المسجلة على حسابك فقط.',
     `<div class="notice warn">${overviewNotice}</div><div class="grid">
-    <div class="card"><small>أجهزتي / Devices</small><strong>${state.devices.length}</strong></div><div class="card"><small>قياسات آخر 24 ساعة / Fresh readings</small><strong>${freshCount}</strong></div><div class="card"><small>وحدات المورد المتصلة / Online units</small><strong>${onlineUnits}</strong></div><div class="card"><small>التنبيهات غير المقروءة / Unread alerts</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
+    <div class="card"><small>أجهزتي / Devices</small><strong>${state.devices.length}</strong></div><div class="card"><small>قياسات آخر 24 ساعة / Fresh readings</small><strong>${freshCount}</strong></div><div class="card"><small>حساسات بلا قراءة حديثة / Stale sensors</small><strong>${sensorsWithoutFresh??'—'}</strong></div><div class="card"><small>وحدات المورد المتصلة / Online units</small><strong>${onlineUnits}</strong></div><div class="card"><small>التنبيهات غير المقروءة / Unread alerts</small><strong>${state.alerts.filter(a=>!a.acknowledged_at).length}</strong></div></div>
     ${panel('آخر قراءة محفوظة في المنصة',latest?`<div class="row"><strong>${escapeHtml(latest.channel)}: ${escapeHtml(latest.value)} ${escapeHtml(latest.unit)}</strong><span class="details">${freshness(latest)}</span></div><p class="details">${escapeHtml(siteName(latest.site_id))} · وصولها: ${date(latest.received_at)}</p>`:'<p class="details">لا توجد قراءة مخزنة بعد. قراءات المورد تظهر في الجدول التالي.</p>')}
     ${vendorReadingsPanel()}
-    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>حالة الوحدة: ${badge(deviceStatus(d))}</p><button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
+    ${panel('أجهزتي',state.devices.length?`<div class="grid">${state.devices.map(d=>`<div class="card site-card"><small>${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</small><strong>${escapeHtml(d.name)}</strong><p>حالة الوحدة: ${badge(deviceStatus(d))}</p>${sensorReadingStatus(d)}<button class="secondary" type="button" data-view="monitoring">عرض القراءات</button></div>`).join('')}</div>`:'<p class="details">لم تُخصص لك أجهزة بعد.</p>')}`);
 }
 function vendorDiagnosisPanel(){
   const sensors=scoped(state.devices).filter(device=>device.vendor_mac&&device.vendor_data_class);
