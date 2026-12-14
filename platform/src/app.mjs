@@ -22,6 +22,7 @@ const publicFiles=new Map([
   ['/xiaoma-theme.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'xiaoma-theme.css'))]],
   ['/refined.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'refined.css'))]],
   ['/language.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'language.css'))]],
+  ['/experience.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'experience.css'))]],
   ['/greenhouse.jpg', ['image/jpeg',readFileSync(join(publicDir,'greenhouse.jpg'))]],
   ['/mig-farm-logo.webp', ['image/webp',readFileSync(join(publicDir,'mig-farm-logo.webp'))]],
   ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]],
@@ -524,4 +525,3 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
     }
   });
 }
-
