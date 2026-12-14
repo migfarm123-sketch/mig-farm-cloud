@@ -80,17 +80,19 @@ async function diagnoseVendor(){
     const query=new URLSearchParams({from:start.toISOString().slice(0,19),to:end.toISOString().slice(0,19),interval:'d'});
     const preciseStart=new Date(end.getTime()-12*60*60*1000);
     const preciseQuery=new URLSearchParams({from:preciseStart.toISOString().slice(0,19),to:end.toISOString().slice(0,19),interval:'h',precision:'1'});
-    const histories=await Promise.all(sensors.map(async device=>{
+    const sourceQuery=new URLSearchParams({tenantId,...(siteId?{siteId}:{})});
+    const [histories,sourceResult]=await Promise.all([Promise.all(sensors.map(async device=>{
       const path=`/api/tenants/${tenantId}/devices/${device.id}/history?`;
       const [daily,precise]=await Promise.allSettled([api(path+query),api(path+preciseQuery)]);
       return {recentCount:daily.status==='fulfilled'?daily.value.points.length:null,
         historyError:daily.status==='rejected'?daily.reason.message:'',
         preciseCount:precise.status==='fulfilled'?precise.value.points.length:null,
         preciseError:precise.status==='rejected'?precise.reason.message:''};
-    }));
+    })),Promise.allSettled([api(`/api/admin/vendor/telemetry?${sourceQuery}`)])]);
     if(state.tenantId!==tenantId||state.siteId!==siteId)return;
     state.liveSnapshot=snapshot;
-    state.diagnosis={checkedAt:new Date().toISOString(),rows:sensors.map((device,index)=>{
+    state.diagnosis={checkedAt:new Date().toISOString(),source:sourceResult[0].status==='fulfilled'?sourceResult[0].value:null,
+      sourceError:sourceResult[0].status==='rejected'?sourceResult[0].reason.message:'',rows:sensors.map((device,index)=>{
       const reading=snapshot.readings.find(item=>item.device_id===device.id);
       const connection=snapshot.connections.find(item=>item.mac===device.vendor_mac);
       const measuredAt=reading?.measured_at_vendor||null;
@@ -165,7 +167,12 @@ function vendorDiagnosisPanel(){
   const button=`<button id="diagnose-vendor" class="secondary" type="button" ${!sensors.length||state.diagnosisLoading?'disabled':''}>${state.diagnosisLoading?'جارٍ فحص الحساسات…':'فحص قراءات Xiaoma'}</button>`;
   const rows=(state.diagnosis?.rows||[]).map(row=>`<tr><td>${escapeHtml(row.siteName)}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.mac)}</td><td>${row.online===true?'متصل':row.online===false?'غير متصل':'غير معروف'}</td><td>${escapeHtml(row.onlineTime||'—')}</td><td>${escapeHtml(row.measuredAt||'—')}</td><td>${row.historyError?escapeHtml(row.historyError):escapeHtml(row.recentCount)}</td><td>${row.preciseError?escapeHtml(row.preciseError):escapeHtml(row.preciseCount)}</td><td><span class="badge ${row.isStale?'failed':row.measuredAt?'online':'unknown'}">${row.isStale?'قراءة قديمة':row.measuredAt?'قراءة حديثة':'بلا قراءة'}</span></td></tr>`);
   const warning=state.diagnosis?.rows?.some(row=>row.isStale)?'<div class="notice warn">اتصال الوحدة لا يثبت وصول قياسات جديدة. السجل الحديث فارغ؛ راجع مسار رفع البيانات في Xiaoma قبل الاعتماد على القيم.</div>':'';
-  return panel('تشخيص تحديث البيانات',`<div class="toolbar">${button}</div><p class="details">الفحص يقرأ آخر قياس، سجل 7 أيام، وسجل 12 ساعة عالي الدقة للحساسات المرتبطة بهذا العميل. لا يرسل أوامر للجهاز.</p>${state.diagnosisError?`<div class="notice warn">${escapeHtml(state.diagnosisError)}</div>`:''}${state.diagnosis?`<p class="details">وقت الفحص: ${date(state.diagnosis.checkedAt)}</p>${warning}${table(['البيت','الحساس','MAC','الاتصال','وقت الاتصال لدى المورد','آخر قياس','صفوف 7 أيام','صفوف 12 ساعة','الحالة'],rows)}`:''}`);
+  const source=state.diagnosis?.source;
+  const sourceRows=(source?.gateways||[]).map(gateway=>`<tr><td>${escapeHtml(gateway.siteName)}</td><td>${escapeHtml(gateway.mac)}</td><td>${gateway.online===true?'متصل':gateway.online===false?'غير متصل':'غير معروف'}</td><td>${gateway.vendorReadingCount}</td><td>${gateway.sensorCount}</td><td>${gateway.matchedSensorCount}</td><td>${escapeHtml(gateway.latestVendorTime||'—')}</td><td>${escapeHtml(gateway.latestMappedTime||'—')}</td><td>${gateway.unmappedReadingCount}</td></tr>`);
+  const sourceWarning=source?.gateways?.some(gateway=>gateway.latestVendorTime&&!freshVendorReading({measured_at_vendor:gateway.latestVendorTime}))
+    ?'<div class="notice warn">آخر قياس في رد Xiaoma نفسه قديم. المشكلة سابقة لعرضه في منصتنا؛ راجع إرسال الحساسات إلى المورد.</div>':'';
+  const sourcePanel=source?`${sourceWarning}<h4>مقارنة رد Xiaoma بالحساسات المسجلة</h4><p class="details">عدد القراءات الرقمية من المورد يشمل القنوات غير المخصصة. لا نعرضها للعميل قبل تأكيد تعريفها.</p>${table(['البيت','MAC','اتصال الوحدة','القراءات الرقمية لدى Xiaoma','الحساسات المسجلة','حساسات لها قياس','آخر قياس في رد Xiaoma','آخر قياس للحساسات المسجلة','قراءات غير مرتبطة'],sourceRows)}`:'';
+  return panel('تشخيص تحديث البيانات',`<div class="toolbar">${button}</div><p class="details">الفحص يقرأ آخر قياس، سجل 7 أيام، وسجل 12 ساعة عالي الدقة للحساسات المرتبطة بهذا العميل. لا يرسل أوامر للجهاز.</p>${state.diagnosisError?`<div class="notice warn">${escapeHtml(state.diagnosisError)}</div>`:''}${state.diagnosis?`<p class="details">وقت الفحص: ${date(state.diagnosis.checkedAt)}</p>${warning}${table(['البيت','الحساس','MAC','الاتصال','وقت الاتصال لدى المورد','آخر قياس','صفوف 7 أيام','صفوف 12 ساعة','الحالة'],rows)}${state.diagnosis.sourceError?`<div class="notice warn">تعذر فحص رد Xiaoma المباشر: ${escapeHtml(state.diagnosis.sourceError)}</div>`:''}${sourcePanel}`:''}`);
 }
 function adminView(){
   const customerRows=state.adminCustomers.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${c.user_count}</td><td>${c.device_count}</td><td><button class="secondary" type="button" data-open-customer="${c.id}">فتح العميل</button></td></tr>`);

@@ -154,6 +154,41 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
             throw cause;
           }
         }
+        if (req.method==='GET'&&path==='/api/admin/vendor/telemetry') {
+          const tenantId=clean(url.searchParams.get('tenantId'));
+          const siteId=clean(url.searchParams.get('siteId'));
+          if (!/^[a-f0-9]{32}$/.test(tenantId)||(siteId&&!/^[a-f0-9]{32}$/.test(siteId))) return error(res,400,'INVALID_SCOPE');
+          if (!await db.prepare('SELECT 1 FROM tenants WHERE id=?').get(tenantId)) return error(res,404,'NOT_FOUND');
+          if (siteId&&!await db.prepare('SELECT 1 FROM sites WHERE tenant_id=? AND id=?').get(tenantId,siteId)) return error(res,404,'NOT_FOUND');
+          const devices=await db.prepare(`SELECT d.site_id,s.name AS site_name,d.vendor_mac,d.vendor_address,d.vendor_data_class
+            FROM devices d JOIN sites s ON s.id=d.site_id AND s.tenant_id=d.tenant_id
+            WHERE d.tenant_id=? AND d.vendor_mac IS NOT NULL ${siteId?'AND d.site_id=?':''}
+            ORDER BY d.created_at LIMIT 500`).all(tenantId,...(siteId?[siteId]:[]));
+          const macs=[...new Set(devices.map(device=>device.vendor_mac))];
+          if (macs.length>20) return error(res,413,'TOO_MANY_GATEWAYS');
+          try {
+            const gateways=await Promise.all(macs.map(async mac=>{
+              const assigned=devices.filter(device=>device.vendor_mac===mac);
+              const sensors=assigned.filter(device=>device.vendor_data_class);
+              const [vendorRows,connection]=await Promise.all([
+                provider.fetchReadings({vendorDeviceId:mac}),provider.getOnlineStatus({mac})
+              ]);
+              const sensorKeys=new Set(sensors.map(device=>`${device.vendor_address}:${device.vendor_data_class}`));
+              const matched=vendorRows.filter(row=>sensorKeys.has(`${Number(row.address)}:${row.dataClass}`));
+              const latest=rows=>rows.map(row=>row.measuredAtVendor).filter(Boolean).sort().at(-1)||null;
+              return {mac,siteId:assigned[0].site_id,siteName:assigned[0].site_name,
+                online:connection.online,onlineTimeVendor:connection.onlineTimeVendor,
+                vendorReadingCount:vendorRows.length,latestVendorTime:latest(vendorRows),
+                sensorCount:sensors.length,matchedSensorCount:sensors.filter(device=>matched.some(row=>Number(row.address)===device.vendor_address&&row.dataClass===device.vendor_data_class)).length,
+                latestMappedTime:latest(matched),unmappedReadingCount:vendorRows.length-matched.length};
+            }));
+            return json(res,200,{checkedAt:iso(now()),gateways});
+          } catch (cause) {
+            if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+            if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+            throw cause;
+          }
+        }
         if (req.method==='POST'&&path==='/api/admin/vendor/import') {
           const body=await bodyJson(req),tenantId=clean(body.tenantId),siteId=clean(body.siteId),mac=clean(body.mac);
           if (!await db.prepare('SELECT 1 FROM sites WHERE tenant_id=? AND id=?').get(tenantId,siteId)) return error(res,404,'SITE_NOT_FOUND');

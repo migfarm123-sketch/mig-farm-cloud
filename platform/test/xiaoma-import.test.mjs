@@ -50,7 +50,8 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
       {mac,address:2,dataClass:'temperature',value:22,measuredAtVendor:'2026-12-10 09:00:00'},
       {mac,address:2,dataClass:'temperature',value:24,measuredAtVendor:'2026-12-10 09:30:00'},
       {mac,address:2,dataClass:'humidity',value:64,measuredAtVendor:'2026-12-10 09:30:00'},
-      {mac,address:1,dataClass:'soil_temperature',value:19,measuredAtVendor:'2026-12-10 09:30:00'}
+      {mac,address:1,dataClass:'soil_temperature',value:19,measuredAtVendor:'2026-12-10 09:30:00'},
+      {mac,address:7,dataClass:'humidity',value:60,measuredAtVendor:'2026-12-10 09:45:00'}
     ]},
     async getOnlineStatus(){return {mac,online:true,onlineTimeVendor:'2026-12-10 09:31:00'}},
     async getControlStatus(query){statusCalls.push(query);return {statusCode:5}},
@@ -87,6 +88,14 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal(switchStatus.data.connection.online,true);
     assert.deepEqual(statusCalls,[{mac,address:1,deviceClassId:1006}]);
     assert.equal((await request(base,switchStatusPath,{cookie:other})).status,404);
+    const diagnosisPath=`/api/admin/vendor/telemetry?tenantId=${ids.tenant}&siteId=${ids.site}`;
+    assert.equal((await request(base,diagnosisPath,{cookie:customer})).status,403);
+    assert.equal((await request(base,`/api/admin/vendor/telemetry?tenantId=${ids.tenant}&siteId=${ids.otherSite}`,{cookie:owner})).status,404);
+    const diagnosis=await request(base,diagnosisPath,{cookie:owner});
+    assert.equal(diagnosis.status,200);
+    assert.deepEqual(diagnosis.data.gateways.map(({vendorReadingCount,sensorCount,matchedSensorCount,latestVendorTime,latestMappedTime,unmappedReadingCount})=>({vendorReadingCount,sensorCount,matchedSensorCount,latestVendorTime,latestMappedTime,unmappedReadingCount})),[
+      {vendorReadingCount:5,sensorCount:3,matchedSensorCount:3,latestVendorTime:'2026-12-10 09:45:00',latestMappedTime:'2026-12-10 09:30:00',unmappedReadingCount:1}
+    ]);
     const live=await request(base,`/api/tenants/${ids.tenant}/live`,{cookie:customer});
     assert.equal(live.status,200);
     assert.equal(live.data.readings.length,3);
@@ -149,4 +158,3 @@ test('existing device databases receive the supplier identity columns',()=>{
     migrated.close();
   } finally {rmSync(dir,{recursive:true,force:true})}
 });
-
