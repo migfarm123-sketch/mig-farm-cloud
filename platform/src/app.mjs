@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { uid, newToken, tokenHash, verifyPassword, hashPassword, parseCookies } from './security.mjs';
 import { ProviderUnavailable, unconfiguredProvider } from './provider.mjs';
-import { XiaomaApiError } from './xiaoma-provider.mjs';
+import { XiaomaApiError, buildXiaomaControlPayload, matchesXiaomaControlIdentity } from './xiaoma-provider.mjs';
 import { vendorDeviceSpecs } from './xiaoma-device-map.mjs';
 
 const roles = new Set(['owner','engineer','worker','viewer','support']);
@@ -368,6 +368,38 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           throw cause;
         }
       }
+      if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/command-readiness$/.test(resource)) {
+        const deviceId=resource.split('/')[1];
+        const device=await db.prepare('SELECT * FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
+        if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
+        if (!device.vendor_mac||device.vendor_address===null||device.vendor_class_id===null||device.vendor_data_class) return error(res,409,'CONTROL_NOT_LINKED');
+        try {
+          const catalogue=await provider.listDevices();
+          const vendorMatches=catalogue.some(row=>matchesXiaomaControlIdentity(device,row));
+          const [onlineResult,statusResult]=await Promise.allSettled([
+            provider.getOnlineStatus({mac:device.vendor_mac}),
+            provider.getControlStatus({mac:device.vendor_mac,address:device.vendor_address,deviceClassId:device.vendor_class_id})
+          ]);
+          const connection=onlineResult.status==='fulfilled'?onlineResult.value:null;
+          const statusCode=statusResult.status==='fulfilled'?statusResult.value.statusCode:null;
+          const commandEnabled=Boolean(provider.isCommandAllowed?.(device.vendor_device_id,device.vendor_method));
+          const actions=JSON.parse(device.capabilities).map(action=>{
+            try {
+              const payload=buildXiaomaControlPayload({mac:device.vendor_mac,address:device.vendor_address,
+                deviceClassId:device.vendor_class_id,method:device.vendor_method,action,
+                ...(action==='percentage'?{value:100}:{})});
+              return {action,controlCode:action==='percentage'?null:payload.control};
+            } catch { return {action,controlCode:null}; }
+          });
+          return json(res,200,{deviceId,checkedAt:iso(now()),vendorMatches,commandEnabled,
+            online:connection?.online??null,onlineTimeVendor:connection?.onlineTimeVendor??null,
+            statusCode,actions,ready:vendorMatches&&commandEnabled&&connection?.online===true});
+        } catch (cause) {
+          if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
+          throw cause;
+        }
+      }
       if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/history$/.test(resource)) {
         const deviceId=resource.split('/')[1],from=url.searchParams.get('from'),to=url.searchParams.get('to');
         const start=vendorDateMillis(from),stop=vendorDateMillis(to),interval=url.searchParams.get('interval')||'h';
@@ -414,7 +446,17 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       }
       if (req.method==='GET'&&resource==='commands') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
-        return json(res,200,{commands:await permittedRows(db,'commands',tenantId,ids,'created_at')});
+        if (!ids.length) return json(res,200,{commands:[]});
+        const siteList=ids.map(()=>'?').join(',');
+        const timedOut=await db.prepare(`UPDATE commands SET state='unconfirmed' WHERE tenant_id=? AND site_id IN (${siteList})
+          AND state IN ('sent','submitting') AND provider_command_id IS NULL AND expires_at<=?
+          RETURNING id,initiated_by`).all(tenantId,...ids,iso(now()));
+        for (const row of timedOut) await audit(db,tenantId,row.initiated_by,'command.confirmation_timeout','command',row.id,{},now());
+        const commands=await db.prepare(`SELECT commands.*,users.email AS initiated_by_email FROM commands
+          JOIN users ON users.id=commands.initiated_by
+          WHERE commands.tenant_id=? AND commands.site_id IN (${siteList})
+          ORDER BY commands.created_at DESC LIMIT 100`).all(tenantId,...ids);
+        return json(res,200,{commands});
       }
       if (req.method==='POST'&&resource==='commands') {
         if (!controlRoles.has(membership.role)) return error(res,403,'FORBIDDEN');
@@ -442,11 +484,18 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           action,value:body.value,idempotencyKey:key,expiresAt
         }); }
         catch (cause) {
-          const knownFailure=cause instanceof ProviderUnavailable||(cause instanceof XiaomaApiError&&['DEVICE_OFFLINE','UNSUPPORTED_ACTION','INVALID_DEVICE_IDENTITY','VENDOR_REJECTED'].includes(cause.code));
+          const knownFailure=cause instanceof ProviderUnavailable||(cause instanceof XiaomaApiError&&[
+            'PRECHECK_UNAVAILABLE','DEVICE_OFFLINE','UNSUPPORTED_ACTION','INVALID_DEVICE_IDENTITY',
+            'INVALID_MAC','INVALID_ADDRESS','INVALID_METHOD','INVALID_DEVICE_CLASS_ID','INVALID_PERCENTAGE',
+            'VENDOR_DEVICE_MISMATCH','VENDOR_REJECTED'
+          ].includes(cause.code));
           const state=knownFailure?'failed':'unconfirmed';
           await db.prepare('UPDATE commands SET state=? WHERE tenant_id=? AND id=?').run(state,tenantId,id);
+          await audit(db,tenantId,user.id,'command.result','command',id,{state,error:cause instanceof XiaomaApiError?cause.code:'PROVIDER_UNAVAILABLE'},now());
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
           if (cause instanceof XiaomaApiError&&cause.code==='DEVICE_OFFLINE') return error(res,409,'DEVICE_OFFLINE');
+          if (cause instanceof XiaomaApiError&&cause.code==='VENDOR_DEVICE_MISMATCH') return error(res,409,'VENDOR_DEVICE_MISMATCH');
+          if (cause instanceof XiaomaApiError&&cause.code==='PRECHECK_UNAVAILABLE') return error(res,502,'PRECHECK_UNAVAILABLE');
           if (cause instanceof XiaomaApiError&&cause.code==='UNSUPPORTED_ACTION') return error(res,400,'UNSUPPORTED_ACTION');
           if (cause instanceof XiaomaApiError&&cause.code==='VENDOR_REJECTED') return error(res,502,'PROVIDER_REJECTED');
           if (cause instanceof XiaomaApiError&&knownFailure) return error(res,400,cause.code);
@@ -461,20 +510,25 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       }
       if (req.method==='GET'&&/^commands\/[a-f0-9]{32}$/.test(resource)) {
         const id=resource.split('/')[1];
-        let command=await db.prepare('SELECT * FROM commands WHERE tenant_id=? AND id=?').get(tenantId,id);
+        let command=await db.prepare(`SELECT commands.*,users.email AS initiated_by_email FROM commands
+          JOIN users ON users.id=commands.initiated_by WHERE commands.tenant_id=? AND commands.id=?`).get(tenantId,id);
         if (!command||!siteIds.includes(command.site_id)) return error(res,404,'NOT_FOUND');
-        if (['sent','submitting'].includes(command.state)&&command.expires_at<=iso(now())) {
-          await db.prepare("UPDATE commands SET state='expired' WHERE tenant_id=? AND id=?").run(tenantId,id);
-          command={...command,state:'expired'};
-        } else if (command.state==='sent'&&command.provider_command_id) {
+        if (command.state==='sent'&&command.provider_command_id) {
           try {
             const result=await provider.getCommandStatus({providerCommandId:command.provider_command_id});
             if (result?.confirmed===true||result?.failed===true) {
               const state=result.confirmed?'confirmed':'failed';
-              await db.prepare('UPDATE commands SET state=?,confirmed_at=? WHERE tenant_id=? AND id=?').run(state,iso(now()),tenantId,id);
-              command={...command,state,confirmed_at:iso(now())};
+              const confirmedAt=result.confirmed?iso(now()):null;
+              await db.prepare('UPDATE commands SET state=?,confirmed_at=? WHERE tenant_id=? AND id=?').run(state,confirmedAt,tenantId,id);
+              command={...command,state,confirmed_at:confirmedAt};
+              await audit(db,tenantId,user.id,'command.confirmation','command',id,{state},now());
             }
           } catch(cause) {if (!(cause instanceof ProviderUnavailable)) throw cause}
+        }
+        if (['sent','submitting'].includes(command.state)&&command.expires_at<=iso(now())) {
+          await db.prepare("UPDATE commands SET state='unconfirmed' WHERE tenant_id=? AND id=?").run(tenantId,id);
+          command={...command,state:'unconfirmed'};
+          await audit(db,tenantId,user.id,'command.confirmation_timeout','command',id,{},now());
         }
         return json(res,200,{command});
       }

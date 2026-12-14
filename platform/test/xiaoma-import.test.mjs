@@ -27,6 +27,7 @@ async function request(base,path,{method='GET',cookie,body,headers={}}={}) {
 }
 
 test('owner imports a vendor gateway once; customer sees only its mapped sensors',async()=>{
+  let current=now;
   const db=openDatabase();
   const ids=Object.fromEntries(['owner','customer','other','tenant','otherTenant','farm','otherFarm','site','otherSite'].map(name=>[name,uid()]));
   const stamp=new Date(now).toISOString();
@@ -58,7 +59,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     async fetchHistory(query){historyCalls.push(query);return [{value:22,timeVendor:'2026-12-10 09:00:00'}]},
     async sendCommand(){sent++;throw new Error('Must not send')}
   };
-  const app=createApp({db,provider,now:()=>now,secureCookies:false});
+  const app=createApp({db,provider,now:()=>current,secureCookies:false});
   await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${app.address().port}`;
   const login=async email=>(await request(base,'/api/login',{method:'POST',body:{email,password:'Strong test password 123'}})).cookie;
@@ -133,9 +134,24 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal(enabledDevices.find(item=>item.id===switchDevice.id).command_enabled,true);
     assert.equal(enabledDevices.find(item=>item.id===shadeDevice.id).command_enabled,false);
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'still-locked-shade'},body:{deviceId:shadeDevice.id,action:'collapse'}})).status,409);
+    const readinessPath=`/api/tenants/${ids.tenant}/devices/${switchDevice.id}/command-readiness`;
+    const readiness=await request(base,readinessPath,{cookie:customer});
+    assert.equal(readiness.status,200);
+    assert.equal(readiness.data.ready,true);
+    assert.equal(readiness.data.vendorMatches,true);
+    assert.deepEqual(readiness.data.actions,[{action:'open',controlCode:5},{action:'close',controlCode:6}]);
+    assert.equal((await request(base,readinessPath,{cookie:other})).status,404);
     const command=await request(base,`/api/tenants/${ids.tenant}/commands`,{method:'POST',cookie:customer,headers:{'Idempotency-Key':'approved-switch'},body:{deviceId:switchDevice.id,action:'open'}});
     assert.equal(command.status,202);
     assert.equal(command.data.command.state,'sent');
+    assert.equal(sent,1);
+    const commandList=await request(base,`/api/tenants/${ids.tenant}/commands`,{cookie:customer});
+    assert.equal(commandList.data.commands[0].initiated_by_email,'customer@example.test');
+    assert.equal(commandList.data.commands[0].state,'sent');
+    current+=31000;
+    const afterDeadline=await request(base,`/api/tenants/${ids.tenant}/commands`,{cookie:customer});
+    assert.equal(afterDeadline.data.commands[0].state,'unconfirmed');
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_events WHERE target_id=? AND action='command.confirmation_timeout'").get(command.data.command.id).n,1);
     assert.equal(sent,1);
   } finally {await new Promise(resolve=>app.close(resolve));db.close()}
 });

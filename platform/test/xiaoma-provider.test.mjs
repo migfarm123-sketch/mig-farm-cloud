@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ProviderUnavailable } from '../src/provider.mjs';
-import { createXiaomaProvider, buildXiaomaControlPayload, XiaomaApiError } from '../src/xiaoma-provider.mjs';
+import { createXiaomaProvider, buildXiaomaControlPayload, matchesXiaomaControlIdentity, XiaomaApiError } from '../src/xiaoma-provider.mjs';
 
 test('documented read calls use a cached token and never send a control command',async()=>{
   const calls=[];
@@ -45,6 +45,10 @@ test('control mapping is explicit and input validation blocks unsafe values',()=
   assert.throws(()=>buildXiaomaControlPayload({...base,address:'',method:2,action:'open'}),XiaomaApiError);
   assert.throws(()=>buildXiaomaControlPayload({...base,method:1,action:'percentage',value:101}),XiaomaApiError);
   assert.throws(()=>buildXiaomaControlPayload({...base,method:2,action:'forward'}),XiaomaApiError);
+  const identity={vendor_mac:base.mac,vendor_address:1,vendor_class_num:'B000022',vendor_class_id:1006,vendor_method:2};
+  assert.equal(matchesXiaomaControlIdentity(identity,{mac:base.mac,address:1,classNum:'B000022',method:2}),true);
+  assert.equal(matchesXiaomaControlIdentity(identity,{mac:base.mac,address:1,classNum:'B000023',method:3}),false);
+  assert.equal(matchesXiaomaControlIdentity({...identity,vendor_class_id:1007},{mac:base.mac,address:1,classNum:'B000022',method:2}),false);
 });
 
 test('history uses the documented read endpoint and excludes empty measurements',async()=>{
@@ -79,7 +83,9 @@ test('command dispatch needs both the server switch and an exact device allowlis
   const fetchImpl=async(url,options)=>{
     const path=new URL(url).pathname;
     calls.push({path,body:JSON.parse(options.body)});
-    const data=path==='/v6/access_token/get'?{token:'test-token'}:path==='/v6/device_chunk/online'?{is_online:1}:{};
+    const data=path==='/v6/access_token/get'?{token:'test-token'}
+      :path==='/v6/device_chunk/all'?[{mac:'010203040506071',address:1,class_num:'B000022',method:2}]
+      :path==='/v6/device_chunk/online'?{is_online:1}:{};
     return {ok:true,json:async()=>({error_code:0,data})};
   };
   const command={vendorDeviceId:'010203040506071:1:B000022',mac:'010203040506071',address:1,
@@ -90,8 +96,22 @@ test('command dispatch needs both the server switch and an exact device allowlis
   const allowed=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl,allowCommands:true,allowedDeviceIds:[command.vendorDeviceId]});
   const result=await allowed.sendCommand(command);
   assert.deepEqual(result,{accepted:true,confirmed:false,providerCommandId:null});
-  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/online','/v6/device_chunk/unified_control']);
-  assert.equal(calls[2].body.control,5);
-  assert.equal(calls[2].body.device_class_id,1006);
+  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/all','/v6/device_chunk/online','/v6/device_chunk/unified_control']);
+  assert.equal(calls[3].body.control,5);
+  assert.equal(calls[3].body.device_class_id,1006);
   assert.equal(allowed.isCommandAllowed('010203040506071:9:B000023',3),false);
+});
+
+test('changed supplier channel blocks an allowed command before the control endpoint',async()=>{
+  const calls=[];
+  const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',allowCommands:true,
+    allowedDeviceIds:['010203040506071:1:B000022'],fetchImpl:async url=>{
+      const path=new URL(url).pathname;calls.push(path);
+      return {ok:true,json:async()=>({error_code:0,data:path==='/v6/access_token/get'?{token:'test-token'}:
+        path==='/v6/device_chunk/all'?[{mac:'010203040506071',address:1,class_num:'B000023',method:3}]:{}})};
+    }});
+  await assert.rejects(provider.sendCommand({vendorDeviceId:'010203040506071:1:B000022',mac:'010203040506071',
+    address:1,classNum:'B000022',deviceClassId:1006,method:2,action:'open'}),
+  error=>error instanceof XiaomaApiError&&error.code==='VENDOR_DEVICE_MISMATCH');
+  assert.deepEqual(calls,['/v6/access_token/get','/v6/device_chunk/all']);
 });

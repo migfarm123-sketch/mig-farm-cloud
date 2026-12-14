@@ -2,7 +2,7 @@ const $=selector=>document.querySelector(selector);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const labels={admin:'لوحة إدارة MIG Farm',overview:'لوحة العميل',sites:'المزارع والبيوت',monitoring:'القراءات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
 const roleLabels={owner:'وصول كامل للعميل',engineer:'فني',worker:'عميل',viewer:'مشاهد',support:'دعم MIG'};
-const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveCheckedAt:null,liveError:'',diagnosis:null,diagnosisError:'',diagnosisLoading:false,historyDeviceId:'',historyFrom:'',historyTo:'',historyInterval:'d',historyPoints:null,historyUnit:'',historyError:'',historyLoading:false,tenantId:null,view:'overview',siteId:'',controlMode:'switch',controlStatuses:{},selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
+const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveCheckedAt:null,liveError:'',diagnosis:null,diagnosisError:'',diagnosisLoading:false,historyDeviceId:'',historyFrom:'',historyTo:'',historyInterval:'d',historyPoints:null,historyUnit:'',historyError:'',historyLoading:false,tenantId:null,view:'overview',siteId:'',controlMode:'switch',controlStatuses:{},controlReadiness:{},selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
 let toastTimer;
 function toast(message){const node=$('#toast');node.textContent=message;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,5000)}
 async function api(path,options={}){
@@ -25,7 +25,7 @@ const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح
 const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير متاح';
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
 const deviceStatus=device=>{const connection=state.liveSnapshot?.connections.find(item=>item.mac===device.vendor_mac);return connection?connection.online===true?'online':connection.online===false?'offline':'unknown':device.connection_status};
-function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -43,6 +43,7 @@ async function loadTenant(){
   state.live=null;
   state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';
   state.controlStatuses={};
+  state.controlReadiness={};
   state.diagnosis=null;state.diagnosisError='';
   state.historyPoints=null;state.historyDeviceId='';state.historyError='';
   const paths=['farms','sites','devices','readings','alerts','commands'];
@@ -223,16 +224,27 @@ function controlStatusMarkup(device){
   const meaning=meanings[status.statusCode]||'غير معروف';
   return `<p class="details">حالة Xiaoma: <strong>${escapeHtml(meaning)}</strong> · كود ${escapeHtml(status.statusCode??'—')} · ${date(status.checkedAt)}<br>دي قراءة حالة حالية، مش تأكيد لتنفيذ آخر أمر.</p>`;
 }
+function commandOutcome(command){
+  return ({submitting:'الطلب قيد الإرسال',sent:'قبل Xiaoma الطلب؛ تنفيذ الجهاز غير مؤكد',confirmed:'أكد المورد تنفيذ الجهاز',failed:'رفض المورد الطلب أو فشل قبل الإرسال',unconfirmed:'انتهت مهلة التأكيد؛ نتيجة الجهاز غير معروفة',expired:'انتهت المهلة؛ نتيجة الجهاز غير معروفة'})[command.state]||'الحالة غير معروفة';
+}
+function readinessMarkup(device){
+  const check=state.controlReadiness[device.id];
+  if(!check)return '<p class="details">لم يُفحص تطابق بيانات الجهاز مع قائمة Xiaoma الحالية.</p>';
+  if(check.loading)return '<p class="details">جارٍ فحص قائمة Xiaoma والاتصال والحالة…</p>';
+  if(check.error)return `<p class="details">تعذر فحص الربط: ${escapeHtml(check.error)}</p>`;
+  const actions=check.actions.map(item=>`${escapeHtml(commandLabel(item.action))}: ${item.action==='percentage'?'0–100%':item.controlCode??'غير موثق'}`).join(' · ');
+  return `<div class="command-readiness ${check.ready?'is-ready':'is-blocked'}"><strong>${check.ready?'الربط مطابق والاتصال متاح':'الأمر غير جاهز للإرسال'}</strong><small>تطابق قائمة المورد: ${check.vendorMatches?'نعم':'لا'} · سماح الخادم: ${check.commandEnabled?'نعم':'لا'} · اتصال الوحدة: ${check.online===true?'متصل':check.online===false?'غير متصل':'غير معروف'}</small><small>مسار الإرسال: Xiaoma unified_control · الأكواد: ${actions||'لا يوجد'} · كود الحالة الحالي: ${escapeHtml(check.statusCode??'غير متاح')}</small><small>فُحص ${date(check.checkedAt)}. ده فحص قراءة فقط، ولا يؤكد تنفيذ أمر سابق.</small></div>`;
+}
 function control(){
   const devices=visibleControlDevices(),mode=controlModes[state.controlMode],selected=devices.filter(d=>state.selectedDeviceIds.has(d.id));
   const modeTabs=Object.entries(controlModes).map(([key,item])=>`<button type="button" class="control-tab ${state.controlMode===key?'active':''}" data-control-mode="${key}" aria-pressed="${state.controlMode===key}">${item.label}</button>`).join('');
   const bulkButtons=mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-bulk-action="${action}" ${selected.length&&selected.every(d=>canSend(d,action))?'':'disabled'}>${label}</button>`).join('');
   const cards=devices.map(d=>{
     const last=state.commands.find(command=>command.device_id===d.id);
-    return `<article class="command-card"><div class="row"><label class="device-picker"><input type="checkbox" data-select-device="${d.id}" ${state.selectedDeviceIds.has(d.id)?'checked':''}> <strong>${escapeHtml(d.name)}</strong></label>${badge(deviceStatus(d))}</div><p class="details">${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</p><div class="command-actions">${mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-command="${d.id}" data-action="${action}" ${canSend(d,action)?'':'disabled'}>${label}</button>`).join('')}</div><p class="details">${d.command_enabled?'الزر يرسل أمرًا حقيقيًا إلى Xiaoma بعد تأكيدك.':'أوامر هذا الجهاز غير مفعلة.'}</p>${last?`<div class="command-last">آخر طلب: <strong>${escapeHtml(commandLabel(last.action))}</strong> · ${badge(last.state)}<br><small>${date(last.created_at)}${last.state==='sent'?' · قبول المورد لا يثبت حركة الجهاز.':''}</small></div>`:''}<button type="button" class="secondary" data-control-status="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص حالة الجهاز</button>${controlStatusMarkup(d)}<button type="button" class="ghost" disabled title="بانتظار توثيق أتمتة الجهاز من المورد">ضبط الأتمتة</button></article>`;
+    return `<article class="command-card"><div class="row"><label class="device-picker"><input type="checkbox" data-select-device="${d.id}" ${state.selectedDeviceIds.has(d.id)?'checked':''}> <strong>${escapeHtml(d.name)}</strong></label>${badge(deviceStatus(d))}</div><p class="details">${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</p><div class="command-actions">${mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-command="${d.id}" data-action="${action}" ${canSend(d,action)?'':'disabled'}>${label}</button>`).join('')}</div><p class="details">${d.command_enabled?'الزر يرسل أمرًا حقيقيًا إلى Xiaoma بعد تأكيدك.':'أوامر هذا الجهاز غير مفعلة.'}</p>${last?`<div class="command-last">آخر طلب: <strong>${escapeHtml(commandLabel(last.action))}</strong> · ${badge(last.state)}<br><small>${date(last.created_at)} · ${commandOutcome(last)}</small></div>`:''}<div class="command-checks"><button type="button" class="secondary" data-control-readiness="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص ربط الأمر</button><button type="button" class="secondary" data-control-status="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص حالة الجهاز</button></div>${readinessMarkup(d)}${controlStatusMarkup(d)}<button type="button" class="ghost" disabled title="بانتظار توثيق أتمتة الجهاز من المورد">ضبط الأتمتة</button></article>`;
   }).join('');
-  const commandRows=scoped(state.commands).slice(0,20).map(c=>`<tr><td>${escapeHtml(deviceName(c.device_id))}</td><td>${escapeHtml(commandLabel(c.action))}${c.value_json&&c.action==='percentage'?` · ${escapeHtml(JSON.parse(c.value_json))}%`:''}</td><td>${badge(c.state)}${c.state==='sent'?'<small class="command-hint">التنفيذ على الجهاز غير مؤكد</small>':''}</td><td>${date(c.created_at)}</td></tr>`);
-  return page('التحكم بالأجهزة','الأوامر المتاحة مرتبطة بصلاحية حسابك والبيت والجهاز المحدد.',`<div class="notice warn">زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. قبول Xiaoma للطلب لا يثبت حركة الجهاز؛ استخدم «فحص حالة الجهاز» للقراءة فقط.</div><div class="toolbar">${siteSelect()}</div><div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة تدعم نوع التحكم المحدد في هذا البيت.</p>'}</div>${panel('حالات الأوامر',table(['الجهاز','الأمر','الحالة','التوقيت'],commandRows))}`);
+  const commandRows=scoped(state.commands).slice(0,30).map(c=>`<tr><td>${escapeHtml(siteName(c.site_id))}</td><td>${escapeHtml(deviceName(c.device_id))}</td><td>${escapeHtml(commandLabel(c.action))}${c.value_json&&c.action==='percentage'?` · ${escapeHtml(JSON.parse(c.value_json))}%`:''}</td><td>${escapeHtml(c.initiated_by_email||'—')}</td><td>${badge(c.state)}<small class="command-hint">${commandOutcome(c)}</small></td><td>${date(c.created_at)}</td><td><button class="secondary" type="button" data-command-status="${c.id}">تحديث النتيجة</button></td></tr>`);
+  return page('التحكم بالأجهزة','الأوامر المتاحة مرتبطة بصلاحية حسابك والبيت والجهاز المحدد.',`<div class="notice warn">زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. افحص ربط الأمر بالقراءة فقط قبل الاستخدام. قبول Xiaoma للطلب لا يثبت حركة الجهاز.</div><div class="toolbar">${siteSelect()}</div><div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة تدعم نوع التحكم المحدد في هذا البيت.</p>'}</div>${panel('سجل الأوامر',table(['البيت','الجهاز','الأمر','طلبه','النتيجة','التوقيت','المراجعة'],commandRows))}`);
 }
 function alertsView(){
   const severityLabels={info:'معلومة',warning:'تحذير',critical:'حرج'};
@@ -240,7 +252,7 @@ function alertsView(){
 }
 function historyView(){
   const readings=scoped(state.readings).map(r=>`<tr><td>قراءة ${escapeHtml(r.channel)}</td><td>${escapeHtml(siteName(r.site_id))}</td><td>${date(r.measured_at)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td></tr>`);
-  const commands=scoped(state.commands).map(c=>`<tr><td>أمر ${escapeHtml(c.action)}</td><td>${escapeHtml(siteName(c.site_id))}</td><td>${date(c.created_at)}</td><td>${badge(c.state)}</td></tr>`);
+  const commands=scoped(state.commands).map(c=>`<tr><td>أمر ${escapeHtml(commandLabel(c.action))} · ${escapeHtml(deviceName(c.device_id))} · ${escapeHtml(c.initiated_by_email||'—')}</td><td>${escapeHtml(siteName(c.site_id))}</td><td>${date(c.created_at)}</td><td>${badge(c.state)} ${escapeHtml(commandOutcome(c))}</td></tr>`);
   const sensors=scoped(state.devices).filter(device=>device.vendor_data_class);
   const today=new Date(),start=new Date(today.getTime()-7*24*60*60*1000);
   const from=state.historyFrom||start.toISOString().slice(0,10),to=state.historyTo||today.toISOString().slice(0,10);
@@ -351,6 +363,23 @@ document.addEventListener('click',async event=>{
     try{const result=await api(`/api/tenants/${tenantId}/devices/${deviceId}/control-status`);if(state.tenantId===tenantId)state.controlStatuses[deviceId]={statusCode:result.statusCode,checkedAt:new Date().toISOString(),connection:result.connection}}
     catch(error){if(state.tenantId===tenantId)state.controlStatuses[deviceId]={error:error.message}}
     if(state.tenantId===tenantId)render();return;
+  }
+  const readinessButton=event.target.closest('[data-control-readiness]');
+  if(readinessButton){
+    const deviceId=readinessButton.dataset.controlReadiness,tenantId=state.tenantId;
+    state.controlReadiness[deviceId]={loading:true};render();
+    try{const result=await api(`/api/tenants/${tenantId}/devices/${deviceId}/command-readiness`);if(state.tenantId===tenantId)state.controlReadiness[deviceId]=result}
+    catch(error){if(state.tenantId===tenantId)state.controlReadiness[deviceId]={error:error.message}}
+    if(state.tenantId===tenantId)render();return;
+  }
+  const commandStatus=event.target.closest('[data-command-status]');
+  if(commandStatus){
+    try{
+      const result=await api(scope(`commands/${commandStatus.dataset.commandStatus}`));
+      const index=state.commands.findIndex(item=>item.id===result.command.id);
+      if(index>=0)state.commands[index]=result.command;
+      render();toast(commandOutcome(result.command));
+    }catch(error){toast(`تعذر فحص نتيجة الأمر: ${error.message}`)}return;
   }
   if(event.target.closest('#load-vendor-devices')){
     try{state.vendorDevices=(await api('/api/admin/vendor/devices')).devices;render();toast(`تم جلب ${state.vendorDevices.length} جهازًا`)}

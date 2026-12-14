@@ -15,4 +15,10 @@
 .command-button.expand{background:#ec9b3c}
 .command-button:disabled{background:#b8c8bd;color:#f5f7f5}
 .command-card .command-actions{margin:15px 0}
+.command-checks{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.command-checks button{flex:1;min-width:120px}
+.command-readiness{display:grid;gap:5px;padding:11px 12px;margin:8px 0;border:1px solid #e6d2a5;border-radius:10px;background:#fff9eb;color:#634514;line-height:1.5}
+.command-readiness.is-ready{border-color:#b9dec8;background:#f1faf3;color:#185b3a}
+.command-readiness small{display:block;color:inherit}
+.command-hint{display:block;max-width:240px;line-height:1.5;margin-top:4px;color:#596e61}
 @media(max-width:760px){.control-toolbar{align-items:flex-start}.command-actions{width:100%}.command-button{flex:1}}

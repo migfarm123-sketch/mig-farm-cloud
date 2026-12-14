@@ -50,6 +50,19 @@ export function buildXiaomaControlPayload({mac,address,deviceClassId,method,acti
   };
 }
 
+// Check the stored channel against the supplier's current device catalogue.
+// A matching MAC alone is not enough to authorize a control command.
+export function matchesXiaomaControlIdentity(device,row) {
+  if (!row || !device?.vendor_mac || !device.vendor_class_num) return false;
+  const classCode=/^B\d{6}$/.test(device.vendor_class_num)
+    ? Number(device.vendor_class_num.slice(1)) : NaN;
+  const expectedClassId=classCode>=16&&classCode<=37 ? classCode+984 : NaN;
+  return row.mac===device.vendor_mac && Number(row.address)===Number(device.vendor_address)
+    && row.classNum===device.vendor_class_num && Number(row.method)===Number(device.vendor_method)
+    && Number(device.vendor_class_id)===expectedClassId
+    && (row.deviceClassId==null || Number(row.deviceClassId)===expectedClassId);
+}
+
 export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.now(),allowCommands=false,allowedDeviceIds=[]}={}) {
   if (!appId||!appKey) throw new ProviderUnavailable();
   const allowed=new Set(allowedDeviceIds);
@@ -88,11 +101,30 @@ export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.
   }
   const request=async (path,payload={})=>post(path,payload,await token());
   const isCommandAllowed=(vendorDeviceId,method)=>allowCommands&&allowed.has(vendorDeviceId)&&[1,2].includes(Number(method));
+  const listDevices=async () => data(await request('/v6/device_chunk/all'),'array').map(device=>({
+    mac:validMac(device.mac),
+    address:integer(device.address,'INVALID_RESPONSE'),
+    classNum:device.class_num ?? null,
+    deviceClassId:device.device_class_id ?? null,
+    method:device.method===null||device.method===undefined ? null : integer(device.method,'INVALID_RESPONSE',255),
+    dataClass:device.data_class ?? null,
+    name:device.name ?? null,
+    unit:device.unit ?? null
+  }));
   async function dispatchCommand(command) {
     if (!isCommandAllowed(command.vendorDeviceId,command.method)) throw new ProviderUnavailable();
     if (command.vendorDeviceId!==`${command.mac}:${command.address}:${command.classNum}`) throw new XiaomaApiError('INVALID_DEVICE_IDENTITY');
     const payload=buildXiaomaControlPayload(command);
-    const online=data(await request('/v6/device_chunk/online',{mac:payload.mac}),'object');
+    let current;
+    try { current=await listDevices(); }
+    catch { throw new XiaomaApiError('PRECHECK_UNAVAILABLE'); }
+    if (!current.some(row=>matchesXiaomaControlIdentity({
+      vendor_mac:command.mac,vendor_address:command.address,vendor_class_num:command.classNum,
+      vendor_class_id:command.deviceClassId,vendor_method:command.method
+    },row))) throw new XiaomaApiError('VENDOR_DEVICE_MISMATCH');
+    let online;
+    try { online=data(await request('/v6/device_chunk/online',{mac:payload.mac}),'object'); }
+    catch { throw new XiaomaApiError('PRECHECK_UNAVAILABLE'); }
     if (Number(online.is_online)!==1) throw new XiaomaApiError('DEVICE_OFFLINE');
     await request('/v6/device_chunk/unified_control',payload);
     // API acceptance is not a device execution confirmation. No automatic retry is safe.
@@ -100,18 +132,7 @@ export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.
   }
   return {
     isCommandAllowed,
-    async listDevices() {
-      return data(await request('/v6/device_chunk/all'),'array').map(device=>({
-        mac:validMac(device.mac),
-        address:integer(device.address,'INVALID_RESPONSE'),
-        classNum:device.class_num ?? null,
-        deviceClassId:device.device_class_id ?? null,
-        method:device.method===null||device.method===undefined ? null : integer(device.method,'INVALID_RESPONSE',255),
-        dataClass:device.data_class ?? null,
-        name:device.name ?? null,
-        unit:device.unit ?? null
-      }));
-    },
+    listDevices,
     async fetchReadings({vendorDeviceId}) {
       const mac=validMac(vendorDeviceId);
       const result=data(await request('/v6/device_chunk/end_data/one',{mac}),'object');

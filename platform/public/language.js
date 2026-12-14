@@ -343,6 +343,22 @@
     'آخر قياس':'Last measurement','صفوف 7 أيام':'Seven-day rows','صفوف 12 ساعة':'Twelve-hour rows',
     'الأمر يُرسل إلى Xiaoma':'Command sent to Xiaoma'
   });
+  Object.assign(copy, {
+    'فحص ربط الأمر':'Check command mapping','لم يُفحص تطابق بيانات الجهاز مع قائمة Xiaoma الحالية.':'The device has not been checked against Xiaoma’s current catalogue.',
+    'جارٍ فحص قائمة Xiaoma والاتصال والحالة…':'Checking Xiaoma catalogue, connection and status…',
+    'تعذر فحص الربط:':'Could not check command mapping:',
+    'الربط مطابق والاتصال متاح':'Mapping matches and gateway is online','الأمر غير جاهز للإرسال':'Command is not ready to send',
+    'تطابق قائمة المورد:':'Vendor catalogue match:','سماح الخادم:':'Server authorization:','اتصال الوحدة:':'Gateway connection:',
+    'نعم':'Yes','لا':'No','مسار الإرسال:':'Command endpoint:','الأكواد:':'Codes:','كود الحالة الحالي:':'Current status code:',
+    'غير متاح':'Unavailable','غير موثق':'Undocumented','فُحص':'Checked',
+    'ده فحص قراءة فقط، ولا يؤكد تنفيذ أمر سابق.':'This check only reads data; it does not confirm a previous command.',
+    'الطلب قيد الإرسال':'Request is being sent','قبل Xiaoma الطلب؛ تنفيذ الجهاز غير مؤكد':'Xiaoma accepted the request; device execution is unconfirmed',
+    'أكد المورد تنفيذ الجهاز':'Vendor confirmed device execution','رفض المورد الطلب أو فشل قبل الإرسال':'Vendor rejected the request or it failed before sending',
+    'انتهت مهلة التأكيد؛ نتيجة الجهاز غير معروفة':'Confirmation timed out; device outcome is unknown',
+    'انتهت المهلة؛ نتيجة الجهاز غير معروفة':'Timed out; device outcome is unknown','الحالة غير معروفة':'Status unknown',
+    'سجل الأوامر':'Command log','طلبه':'Requested by','المراجعة':'Review','تحديث النتيجة':'Refresh result',
+    'زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. افحص ربط الأمر بالقراءة فقط قبل الاستخدام. قبول Xiaoma للطلب لا يثبت حركة الجهاز.':'Enabled buttons may operate real equipment after confirmation. Check command mapping using read-only calls before use. Xiaoma acceptance does not prove device movement.'
+  });
   const exact = new Map(Object.entries(copy));
   const phrases = [...exact.entries()].sort((a,b) => b[0].length-a[0].length);
   const arabic = /[\u0600-\u06ff]/;
