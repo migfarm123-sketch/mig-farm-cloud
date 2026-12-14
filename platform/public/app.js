@@ -2,7 +2,7 @@ const $=selector=>document.querySelector(selector);
 const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const labels={admin:'لوحة إدارة MIG Farm',overview:'لوحة العميل',sites:'المزارع والبيوت',monitoring:'القراءات',control:'التحكم',alerts:'التنبيهات',history:'السجل',users:'المستخدمون',equipment:'الأجهزة الخارجية',media:'الكاميرات والنمو',integration:'الربط والتشخيص',profile:'حسابي'};
 const roleLabels={owner:'وصول كامل للعميل',engineer:'فني',worker:'عميل',viewer:'مشاهد',support:'دعم MIG'};
-const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveCheckedAt:null,liveError:'',diagnosis:null,diagnosisError:'',diagnosisLoading:false,historyDeviceId:'',historyFrom:'',historyTo:'',historyInterval:'d',historyPoints:null,historyUnit:'',historyError:'',historyLoading:false,tenantId:null,view:'overview',siteId:'',controlMode:'switch',controlStatuses:{},controlReadiness:{},selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
+const state={me:null,tenants:[],adminCustomers:[],vendorDevices:null,live:null,liveSnapshot:null,liveCheckedAt:null,liveError:'',diagnosis:null,diagnosisError:'',diagnosisLoading:false,historyDeviceId:'',historyFrom:'',historyTo:'',historyInterval:'d',historyPoints:null,historyUnit:'',historyError:'',historyLoading:false,tenantId:null,view:'overview',siteId:'',controlMode:'switch',controlStatuses:{},controlReadiness:{},controlLogs:{},selectedDeviceIds:new Set(),openingDegree:100,farms:[],sites:[],devices:[],readings:[],alerts:[],commands:[],audit:[],users:[]};
 let toastTimer;
 function toast(message){const node=$('#toast');node.textContent=message;node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.hidden=true,5000)}
 async function api(path,options={}){
@@ -25,7 +25,7 @@ const siteName=id=>state.sites.find(s=>s.id===id)?.name||'بيت غير متاح
 const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير متاح';
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
 const deviceStatus=device=>{const connection=state.liveSnapshot?.connections.find(item=>item.mac===device.vendor_mac);return connection?connection.online===true?'online':connection.online===false?'offline':'unknown':device.connection_status};
-function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.controlLogs={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -44,6 +44,7 @@ async function loadTenant(){
   state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';
   state.controlStatuses={};
   state.controlReadiness={};
+  state.controlLogs={};
   state.diagnosis=null;state.diagnosisError='';
   state.historyPoints=null;state.historyDeviceId='';state.historyError='';
   const paths=['farms','sites','devices','readings','alerts','commands'];
@@ -235,13 +236,21 @@ function readinessMarkup(device){
   const actions=check.actions.map(item=>`${escapeHtml(commandLabel(item.action))}: ${item.action==='percentage'?'0–100%':item.controlCode??'غير موثق'}`).join(' · ');
   return `<div class="command-readiness ${check.ready?'is-ready':'is-blocked'}"><strong>${check.ready?'الربط مطابق والاتصال متاح':'الأمر غير جاهز للإرسال'}</strong><small>تطابق قائمة المورد: ${check.vendorMatches?'نعم':'لا'} · سماح الخادم: ${check.commandEnabled?'نعم':'لا'} · اتصال الوحدة: ${check.online===true?'متصل':check.online===false?'غير متصل':'غير معروف'}</small><small>مسار الإرسال: Xiaoma unified_control · الأكواد: ${actions||'لا يوجد'} · كود الحالة الحالي: ${escapeHtml(check.statusCode??'غير متاح')}</small><small>فُحص ${date(check.checkedAt)}. ده فحص قراءة فقط، ولا يؤكد تنفيذ أمر سابق.</small></div>`;
 }
+function vendorControlLogMarkup(device){
+  const log=state.controlLogs[device.id];
+  if(!log)return '';
+  if(log.loading)return '<div class="vendor-control-log"><p class="details">جارٍ قراءة سجل Xiaoma…</p></div>';
+  if(log.error)return `<div class="vendor-control-log"><p class="details">تعذر قراءة سجل Xiaoma: ${escapeHtml(log.error)}</p></div>`;
+  const rows=log.items.map(item=>`<li><span>${escapeHtml(item.timeVendor||'—')}</span><strong>كود ${escapeHtml(item.commandCode??'—')}</strong>${item.targetNumber===null?'':`<span>هدف ${escapeHtml(item.targetNumber)}</span>`}</li>`).join('');
+  return `<div class="vendor-control-log"><strong>سجل Xiaoma لهذا الجهاز</strong><small>طلبات تحكم مسجلة عند المورد. السجل لا يثبت حركة الجهاز ولا يربط الطلب بأمر MIG بعينه.</small>${rows?`<ol>${rows}</ol>`:'<p class="details">لا توجد طلبات في الصفحة الأولى من سجل المورد.</p>'}</div>`;
+}
 function control(){
   const devices=visibleControlDevices(),mode=controlModes[state.controlMode],selected=devices.filter(d=>state.selectedDeviceIds.has(d.id));
   const modeTabs=Object.entries(controlModes).map(([key,item])=>`<button type="button" class="control-tab ${state.controlMode===key?'active':''}" data-control-mode="${key}" aria-pressed="${state.controlMode===key}">${item.label}</button>`).join('');
   const bulkButtons=mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-bulk-action="${action}" ${selected.length&&selected.every(d=>canSend(d,action))?'':'disabled'}>${label}</button>`).join('');
   const cards=devices.map(d=>{
     const last=state.commands.find(command=>command.device_id===d.id);
-    return `<article class="command-card"><div class="row"><label class="device-picker"><input type="checkbox" data-select-device="${d.id}" ${state.selectedDeviceIds.has(d.id)?'checked':''}> <strong>${escapeHtml(d.name)}</strong></label>${badge(deviceStatus(d))}</div><p class="details">${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</p><div class="command-actions">${mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-command="${d.id}" data-action="${action}" ${canSend(d,action)?'':'disabled'}>${label}</button>`).join('')}</div><p class="details">${d.command_enabled?'الزر يرسل أمرًا حقيقيًا إلى Xiaoma بعد تأكيدك.':'أوامر هذا الجهاز غير مفعلة.'}</p>${last?`<div class="command-last">آخر طلب: <strong>${escapeHtml(commandLabel(last.action))}</strong> · ${badge(last.state)}<br><small>${date(last.created_at)} · ${commandOutcome(last)}</small></div>`:''}<div class="command-checks"><button type="button" class="secondary" data-control-readiness="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص ربط الأمر</button><button type="button" class="secondary" data-control-status="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص حالة الجهاز</button></div>${readinessMarkup(d)}${controlStatusMarkup(d)}<button type="button" class="ghost" disabled title="بانتظار توثيق أتمتة الجهاز من المورد">ضبط الأتمتة</button></article>`;
+    return `<article class="command-card"><div class="row"><label class="device-picker"><input type="checkbox" data-select-device="${d.id}" ${state.selectedDeviceIds.has(d.id)?'checked':''}> <strong>${escapeHtml(d.name)}</strong></label>${badge(deviceStatus(d))}</div><p class="details">${escapeHtml(siteName(d.site_id))} · ${escapeHtml(d.kind)}</p><div class="command-actions">${mode.actions.map(([action,label])=>`<button type="button" class="command-button ${action}" data-command="${d.id}" data-action="${action}" ${canSend(d,action)?'':'disabled'}>${label}</button>`).join('')}</div><p class="details">${d.command_enabled?'الزر يرسل أمرًا حقيقيًا إلى Xiaoma بعد تأكيدك.':'أوامر هذا الجهاز غير مفعلة.'}</p>${last?`<div class="command-last">آخر طلب: <strong>${escapeHtml(commandLabel(last.action))}</strong> · ${badge(last.state)}<br><small>${date(last.created_at)} · ${commandOutcome(last)}</small></div>`:''}<div class="command-checks"><button type="button" class="secondary" data-control-readiness="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص ربط الأمر</button><button type="button" class="secondary" data-control-status="${d.id}" ${d.vendor_mac?'':'disabled'}>فحص حالة الجهاز</button><button type="button" class="secondary" data-control-log="${d.id}" ${d.vendor_mac?'':'disabled'}>سجل Xiaoma</button></div>${readinessMarkup(d)}${controlStatusMarkup(d)}${vendorControlLogMarkup(d)}<button type="button" class="ghost" disabled title="بانتظار توثيق أتمتة الجهاز من المورد">ضبط الأتمتة</button></article>`;
   }).join('');
   const commandRows=scoped(state.commands).slice(0,30).map(c=>`<tr><td>${escapeHtml(siteName(c.site_id))}</td><td>${escapeHtml(deviceName(c.device_id))}</td><td>${escapeHtml(commandLabel(c.action))}${c.value_json&&c.action==='percentage'?` · ${escapeHtml(JSON.parse(c.value_json))}%`:''}</td><td>${escapeHtml(c.initiated_by_email||'—')}</td><td>${badge(c.state)}<small class="command-hint">${commandOutcome(c)}</small></td><td>${date(c.created_at)}</td><td><button class="secondary" type="button" data-command-status="${c.id}">تحديث النتيجة</button></td></tr>`);
   return page('التحكم بالأجهزة','الأوامر المتاحة مرتبطة بصلاحية حسابك والبيت والجهاز المحدد.',`<div class="notice warn">زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. افحص ربط الأمر بالقراءة فقط قبل الاستخدام. قبول Xiaoma للطلب لا يثبت حركة الجهاز.</div><div class="toolbar">${siteSelect()}</div><div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة تدعم نوع التحكم المحدد في هذا البيت.</p>'}</div>${panel('سجل الأوامر',table(['البيت','الجهاز','الأمر','طلبه','النتيجة','التوقيت','المراجعة'],commandRows))}`);
@@ -370,6 +379,14 @@ document.addEventListener('click',async event=>{
     state.controlReadiness[deviceId]={loading:true};render();
     try{const result=await api(`/api/tenants/${tenantId}/devices/${deviceId}/command-readiness`);if(state.tenantId===tenantId)state.controlReadiness[deviceId]=result}
     catch(error){if(state.tenantId===tenantId)state.controlReadiness[deviceId]={error:error.message}}
+    if(state.tenantId===tenantId)render();return;
+  }
+  const logButton=event.target.closest('[data-control-log]');
+  if(logButton){
+    const deviceId=logButton.dataset.controlLog,tenantId=state.tenantId;
+    state.controlLogs[deviceId]={loading:true};render();
+    try{const result=await api(`/api/tenants/${tenantId}/devices/${deviceId}/control-log`);if(state.tenantId===tenantId)state.controlLogs[deviceId]=result}
+    catch(error){if(state.tenantId===tenantId)state.controlLogs[deviceId]={error:error.message}}
     if(state.tenantId===tenantId)render();return;
   }
   const commandStatus=event.target.closest('[data-command-status]');

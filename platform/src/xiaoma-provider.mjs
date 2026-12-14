@@ -162,6 +162,28 @@ export function createXiaomaProvider({appId,appKey,fetchImpl=fetch,now=()=>Date.
       // The document contradicts itself about 1006/1007. Keep the raw code.
       return {statusCode:Number.isInteger(Number(result.status))?Number(result.status):null};
     },
+    async fetchControlLog({mac,address,deviceClassId,page=1}) {
+      const identity={mac:validMac(mac),address:integer(address,'INVALID_ADDRESS'),
+        deviceClassId:integer(deviceClassId,'INVALID_DEVICE_CLASS_ID')};
+      const pageNumber=integer(page,'INVALID_PAGE',1000);
+      if (pageNumber<1) throw new XiaomaApiError('INVALID_PAGE');
+      const result=data(await request('/v6/device_chunk/unified_control/log',{
+        mac:identity.mac,address:identity.address,device_class_id:identity.deviceClassId,
+        page:pageNumber
+      }),'object');
+      if (result.items!==null&&!Array.isArray(result.items)) throw new XiaomaApiError('INVALID_RESPONSE');
+      const items=(result.items||[]).filter(row=>row&&row.mac===identity.mac
+        && Number(row.address)===identity.address
+        && Number(row.device_class_id)===identity.deviceClassId).slice(0,50).map(row=>({
+          commandCode:Number.isSafeInteger(Number(row.command))?Number(row.command):null,
+          count:Number.isSafeInteger(Number(row.count))?Number(row.count):null,
+          timeVendor:vendorTime(row.create_time),
+          targetNumber:Number.isFinite(Number(row.target_number))&&row.target_number!==null&&row.target_number!==''?Number(row.target_number):null,
+          type:Number.isSafeInteger(Number(row.type))?Number(row.type):null
+        }));
+      return {items,pages:Number.isSafeInteger(Number(result.pages))?Number(result.pages):null,
+        total:Number.isSafeInteger(Number(result.total))?Number(result.total):null};
+    },
     async fetchHistory({mac,address,dataClass,startTime,stopTime,timeClass='m',timeNumber=30,highPrecision=false}) {
       validMac(mac);
       if (!/^[a-z_]{2,40}$/.test(dataClass)||!['m','h','d'].includes(timeClass)) throw new XiaomaApiError('INVALID_QUERY');

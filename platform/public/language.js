@@ -357,6 +357,11 @@
     'انتهت مهلة التأكيد؛ نتيجة الجهاز غير معروفة':'Confirmation timed out; device outcome is unknown',
     'انتهت المهلة؛ نتيجة الجهاز غير معروفة':'Timed out; device outcome is unknown','الحالة غير معروفة':'Status unknown',
     'سجل الأوامر':'Command log','طلبه':'Requested by','المراجعة':'Review','تحديث النتيجة':'Refresh result',
+    'سجل Xiaoma':'Xiaoma log','سجل Xiaoma لهذا الجهاز':'Xiaoma log for this device',
+    'جارٍ قراءة سجل Xiaoma…':'Loading Xiaoma log…','تعذر قراءة سجل Xiaoma:':'Could not load Xiaoma log:',
+    'طلبات تحكم مسجلة عند المورد. السجل لا يثبت حركة الجهاز ولا يربط الطلب بأمر MIG بعينه.':'Control requests recorded by the vendor. This log does not prove device movement or link a record to a specific MIG command.',
+    'لا توجد طلبات في الصفحة الأولى من سجل المورد.':'No control requests on the first page of the vendor log.',
+    'هدف':'Target',
     'زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. افحص ربط الأمر بالقراءة فقط قبل الاستخدام. قبول Xiaoma للطلب لا يثبت حركة الجهاز.':'Enabled buttons may operate real equipment after confirmation. Check command mapping using read-only calls before use. Xiaoma acceptance does not prove device movement.'
   });
   const exact = new Map(Object.entries(copy));

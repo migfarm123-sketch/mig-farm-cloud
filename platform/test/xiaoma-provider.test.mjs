@@ -51,6 +51,27 @@ test('control mapping is explicit and input validation blocks unsafe values',()=
   assert.equal(matchesXiaomaControlIdentity({...identity,vendor_class_id:1007},{mac:base.mac,address:1,classNum:'B000022',method:2}),false);
 });
 
+test('vendor control log is read-only, scoped to the exact channel and sanitized',async()=>{
+  const calls=[];
+  const mac='010203040506071';
+  const provider=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl:async(url,options)=>{
+    const path=new URL(url).pathname;calls.push({path,body:JSON.parse(options.body)});
+    const data=path==='/v6/access_token/get'?{token:'test-token'}:{items:[
+      {mac,address:1,device_class_id:1006,command:5,count:1,create_time:'2026-12-10 10:00:00',target_number:null,type:0,secret:'never expose'},
+      {mac,address:2,device_class_id:1006,command:6,count:1,create_time:'2026-12-10 11:00:00'},
+      {mac,address:1,device_class_id:1007,command:6,count:1,create_time:'2026-12-10 12:00:00'}
+    ],pages:1,total:3};
+    return {ok:true,json:async()=>({error_code:0,data})};
+  }});
+  const log=await provider.fetchControlLog({mac,address:1,deviceClassId:1006});
+  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/unified_control/log']);
+  assert.deepEqual(calls[1].body,{mac,address:1,device_class_id:1006,page:1});
+  assert.equal(log.items.length,1);
+  assert.deepEqual(log.items[0],{commandCode:5,count:1,timeVendor:'2026-12-10 10:00:00',targetNumber:null,type:0});
+  assert.equal(JSON.stringify(log).includes('secret'),false);
+  await assert.rejects(provider.fetchControlLog({mac,address:1,deviceClassId:1006,page:0}),XiaomaApiError);
+});
+
 test('history uses the documented read endpoint and excludes empty measurements',async()=>{
   const calls=[];
   const fetchImpl=async(url,options)=>{

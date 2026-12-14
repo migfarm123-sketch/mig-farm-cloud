@@ -45,6 +45,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
   let sent=0;
   const statusCalls=[];
   const historyCalls=[];
+  const logCalls=[];
   const provider={
     async listDevices(){return rows},
     async fetchReadings(){return [
@@ -56,6 +57,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     ]},
     async getOnlineStatus(){return {mac,online:true,onlineTimeVendor:'2026-12-10 09:31:00'}},
     async getControlStatus(query){statusCalls.push(query);return {statusCode:5}},
+    async fetchControlLog(query){logCalls.push(query);return {items:[{commandCode:5,count:1,timeVendor:'2026-12-10 09:00:00',targetNumber:null,type:0}],pages:1,total:1}},
     async fetchHistory(query){historyCalls.push(query);return [{value:22,timeVendor:'2026-12-10 09:00:00'}]},
     async sendCommand(){sent++;throw new Error('Must not send')}
   };
@@ -89,6 +91,14 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal(switchStatus.data.connection.online,true);
     assert.deepEqual(statusCalls,[{mac,address:1,deviceClassId:1006}]);
     assert.equal((await request(base,switchStatusPath,{cookie:other})).status,404);
+    const controlLogPath=`/api/tenants/${ids.tenant}/devices/${switchDevice.id}/control-log`;
+    assert.equal((await request(base,controlLogPath,{cookie:other})).status,404);
+    assert.equal((await request(base,controlLogPath+'?page=0',{cookie:customer})).status,400);
+    const controlLog=await request(base,controlLogPath,{cookie:customer});
+    assert.equal(controlLog.status,200);
+    assert.deepEqual(controlLog.data.items,[{commandCode:5,count:1,timeVendor:'2026-12-10 09:00:00',targetNumber:null,type:0}]);
+    assert.deepEqual(logCalls,[{mac,address:1,deviceClassId:1006,page:1}]);
+    assert.equal(sent,0);
     const diagnosisPath=`/api/admin/vendor/telemetry?tenantId=${ids.tenant}&siteId=${ids.site}`;
     assert.equal((await request(base,diagnosisPath,{cookie:customer})).status,403);
     assert.equal((await request(base,`/api/admin/vendor/telemetry?tenantId=${ids.tenant}&siteId=${ids.otherSite}`,{cookie:owner})).status,404);
@@ -104,6 +114,7 @@ test('owner imports a vendor gateway once; customer sees only its mapped sensors
     assert.equal(live.data.connections[0].online,true);
     const sensor=devices.find(item=>item.vendor_data_class==='temperature');
     assert.equal((await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/control-status`,{cookie:customer})).status,409);
+    assert.equal((await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/control-log`,{cookie:customer})).status,409);
     const detail=await request(base,`/api/tenants/${ids.tenant}/devices/${sensor.id}/live`,{cookie:customer});
     assert.equal(detail.data.readings.length,1);
     const historyPath=`/api/tenants/${ids.tenant}/devices/${sensor.id}/history`;

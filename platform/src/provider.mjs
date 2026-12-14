@@ -11,6 +11,7 @@ export const unconfiguredProvider = {
   async fetchReadings() { throw new ProviderUnavailable(); },
   async getOnlineStatus() { throw new ProviderUnavailable(); },
   async getControlStatus() { throw new ProviderUnavailable(); },
+  async fetchControlLog() { throw new ProviderUnavailable(); },
   async fetchHistory() { throw new ProviderUnavailable(); },
   async listDevices() { throw new ProviderUnavailable(); }
 };

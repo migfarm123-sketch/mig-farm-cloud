@@ -21,4 +21,9 @@
 .command-readiness.is-ready{border-color:#b9dec8;background:#f1faf3;color:#185b3a}
 .command-readiness small{display:block;color:inherit}
 .command-hint{display:block;max-width:240px;line-height:1.5;margin-top:4px;color:#596e61}
+.vendor-control-log{margin:12px 0;padding:12px;border:1px solid #d9e8df;border-radius:9px;background:#f7faf8;overflow-wrap:anywhere}
+.vendor-control-log>strong,.vendor-control-log>small{display:block}
+.vendor-control-log>small{margin-top:6px;line-height:1.5;color:#536c5d}
+.vendor-control-log ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;max-height:180px;overflow:auto}
+.vendor-control-log li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px solid #e3ece6;font-size:.76rem}
 @media(max-width:760px){.control-toolbar{align-items:flex-start}.command-actions{width:100%}.command-button{flex:1}}
