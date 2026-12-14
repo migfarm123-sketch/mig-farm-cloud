@@ -21,6 +21,11 @@ export async function openPostgresDatabase(connectionString) {
     })) await client.query(`ALTER TABLE devices ADD COLUMN IF NOT EXISTS ${name} ${type}`);
     await client.query('CREATE UNIQUE INDEX IF NOT EXISTS devices_vendor_identity ON devices(vendor_device_id) WHERE vendor_device_id IS NOT NULL');
     await client.query('CREATE INDEX IF NOT EXISTS devices_vendor_mac ON devices(vendor_mac)');
+    await client.query('ALTER TABLE alerts ADD COLUMN IF NOT EXISTS resolved_at TEXT');
+    await client.query("CREATE UNIQUE INDEX IF NOT EXISTS alerts_open_stale_sensor ON alerts(tenant_id,device_id,category) WHERE category='stale_sensor' AND resolved_at IS NULL");
+    await client.query(`INSERT INTO alert_acknowledgements (alert_id,user_id,acknowledged_at)
+      SELECT id,acknowledged_by,acknowledged_at FROM alerts
+      WHERE acknowledged_by IS NOT NULL AND acknowledged_at IS NOT NULL ON CONFLICT DO NOTHING`);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

@@ -68,6 +68,17 @@ async function refreshVendorReadings(){
     state.liveError=error.message;render();
   }
 }
+async function refreshAlertState(){
+  if(!state.me||!state.tenantId)return;
+  const tenantId=state.tenantId;
+  try{
+    const [alerts,customers]=await Promise.all([api(`/api/tenants/${tenantId}/alerts`),owner()?api('/api/admin/customers'):Promise.resolve(null)]);
+    if(state.tenantId!==tenantId)return;
+    state.alerts=alerts.alerts;
+    if(customers)state.adminCustomers=customers.customers;
+    render();
+  }catch(error){console.warn('Alert refresh failed:',error.message)}
+}
 async function diagnoseVendor(){
   if(!owner()||!state.tenantId)return;
   const tenantId=state.tenantId,siteId=state.siteId;
@@ -144,6 +155,8 @@ function overview(){
   const controls=scoped(state.devices).filter(device=>!device.vendor_data_class);
   const siteMacs=new Set(scoped(state.devices).map(device=>device.vendor_mac).filter(Boolean));
   const onlineUnits=new Set((state.liveSnapshot?.connections||[]).filter(item=>item.online===true&&siteMacs.has(item.mac)).map(item=>item.mac)).size;
+  const activeAlerts=scoped(state.alerts).filter(alert=>alert.category==='stale_sensor'&&!alert.resolved_at);
+  const unreadAlerts=activeAlerts.filter(alert=>!alert.user_acknowledged_at).length;
   const allReadingsOld=vendorReadings.length>0&&freshCount===0;
   const statusTitle=state.liveError?'تعذر فحص قراءات Xiaoma':!state.liveSnapshot?'جارٍ فحص قراءات Xiaoma':allReadingsOld?'القياسات الحالية قديمة':freshCount?'وصلت قياسات حديثة':'لا توجد قياسات من Xiaoma';
   const statusDetail=state.liveError?`تعذر جلب القراءة: ${escapeHtml(state.liveError)}`:!state.liveSnapshot?'سيظهر وقت كل قياس بمجرد وصول رد المورد.':allReadingsOld?'الوحدة ظاهرة متصلة، لكن آخر قياس للحساسات أقدم من 24 ساعة. القيم أدناه تاريخية ولا تصلح لاتخاذ قرار تشغيل.':freshCount?'راجع وقت القياس لكل حساس قبل الاعتماد عليه.':'لم تصل قراءات لهذه الحساسات بعد.';
@@ -156,6 +169,7 @@ function overview(){
   const deviceRows=controls.map(device=>`<div class="quick-device"><div><strong>${escapeHtml(device.name)}</strong><small>${escapeHtml(siteName(device.site_id))} · ${device.command_enabled?'الأوامر متاحة':'أوامر الجهاز مقفولة'}</small></div>${badge(deviceStatus(device))}</div>`).join('');
   return page('أجهزتي وقراءاتي','القراءات والأوامر الخاصة بالأجهزة المسجلة على حسابك فقط.',
     `<section class="status-summary ${freshCount?'is-fresh':''}" aria-live="polite"><div><strong>${statusTitle}</strong><p>${statusDetail}${state.liveCheckedAt?` <span>آخر فحص: ${date(state.liveCheckedAt)}</span>`:''}</p></div><button class="secondary" type="button" data-view="monitoring">تفاصيل القراءات</button></section>
+    ${activeAlerts.length?`<div class="notice warn alert-summary"><strong>${activeAlerts.length} تنبيه قياس متأخر · ${unreadAlerts} لم تطّلع عليه</strong><button class="secondary" type="button" data-view="alerts">عرض التنبيهات</button></div>`:''}
     <div class="summary-grid"><div class="card"><small>الأجهزة المسجلة</small><strong>${scoped(state.devices).length}</strong></div><div class="card"><small>قراءات حديثة</small><strong>${freshCount}</strong></div><div class="card"><small>حساسات بلا قياس حديث</small><strong>${sensorsWithoutFresh??'—'}</strong></div><div class="card"><small>الوحدات المتصلة بحسب المورد</small><strong>${onlineUnits}</strong></div></div>
     ${sensors.length?`<div class="metric-grid">${metricCards.join('')}</div>`:'<div class="notice">لم تُخصص لك حساسات بعد.</div>'}
     ${vendorReadingsPanel(false)}
@@ -175,10 +189,10 @@ function vendorDiagnosisPanel(){
   return panel('تشخيص تحديث البيانات',`<div class="toolbar">${button}</div><p class="details">الفحص يقرأ آخر قياس، سجل 7 أيام، وسجل 12 ساعة عالي الدقة للحساسات المرتبطة بهذا العميل. لا يرسل أوامر للجهاز.</p>${state.diagnosisError?`<div class="notice warn">${escapeHtml(state.diagnosisError)}</div>`:''}${state.diagnosis?`<p class="details">وقت الفحص: ${date(state.diagnosis.checkedAt)}</p>${warning}${table(['البيت','الحساس','MAC','الاتصال','وقت الاتصال لدى المورد','آخر قياس','صفوف 7 أيام','صفوف 12 ساعة','الحالة'],rows)}${state.diagnosis.sourceError?`<div class="notice warn">تعذر فحص رد Xiaoma المباشر: ${escapeHtml(state.diagnosis.sourceError)}</div>`:''}${sourcePanel}`:''}`);
 }
 function adminView(){
-  const customerRows=state.adminCustomers.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${c.user_count}</td><td>${c.device_count}</td><td><button class="secondary" type="button" data-open-customer="${c.id}">فتح العميل</button></td></tr>`);
+  const customerRows=state.adminCustomers.map(c=>`<tr><td>${escapeHtml(c.name)}</td><td>${c.user_count}</td><td>${c.device_count}</td><td>${c.active_sensor_alerts||0}</td><td><button class="secondary" type="button" data-open-customer="${c.id}">فتح العميل</button></td></tr>`);
   return page('لوحة إدارة MIG Farm','إدارة العملاء وربط الأجهزة بحساباتهم. كل عميل يدخل إلى بياناته فقط.',
-    `<div class="grid"><div class="card"><small>العملاء</small><strong>${state.adminCustomers.length}</strong></div><div class="card"><small>الأجهزة المسجلة</small><strong>${state.adminCustomers.reduce((n,c)=>n+c.device_count,0)}</strong></div></div>
-    ${panel('العملاء',table(['العميل','الحسابات','الأجهزة','الإجراء'],customerRows))}
+    `<div class="grid"><div class="card"><small>العملاء</small><strong>${state.adminCustomers.length}</strong></div><div class="card"><small>الأجهزة المسجلة</small><strong>${state.adminCustomers.reduce((n,c)=>n+c.device_count,0)}</strong></div><div class="card"><small>تنبيهات القياس القائمة</small><strong>${state.adminCustomers.reduce((n,c)=>n+Number(c.active_sensor_alerts||0),0)}</strong></div></div>
+    ${panel('العملاء',table(['العميل','الحسابات','الأجهزة','تنبيهات قائمة','الإجراء'],customerRows))}
     ${state.tenantId?vendorDiagnosisPanel():''}
     ${panel('أجهزة Xiaoma المتاحة',`<button id="load-vendor-devices" class="secondary" type="button">جلب الأجهزة</button><p class="details">اختَر الوحدة والبيت الصحيح قبل تخصيصها. الاستيراد يجلب أسماء الحساسات وأجهزة التحكم من المورد، ولا يرسل أوامر تشغيل.</p>${state.vendorDevices===null?'':table(['MAC','Address','Class','Method','Name'],state.vendorDevices.map(d=>`<tr><td>${escapeHtml(d.mac)}</td><td>${escapeHtml(d.address)}</td><td>${escapeHtml(d.classNum)}</td><td>${escapeHtml(d.method)}</td><td>${escapeHtml(d.name)}</td></tr>`))}${state.vendorDevices?.length&&state.tenantId?`<form id="vendor-import-form" class="form-grid"><label>وحدة Xiaoma (MAC)<select name="mac" required>${[...new Set(state.vendorDevices.map(d=>d.mac))].map(mac=>`<option value="${escapeHtml(mac)}">${escapeHtml(mac)} · ${state.vendorDevices.filter(d=>d.mac===mac).length} أجهزة</option>`).join('')}</select></label><label>البيت الخاص بالعميل<select name="siteId" required>${state.sites.map(s=>`<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></label><div class="actions"><button class="primary">ربط الأجهزة بهذا العميل</button></div></form>`:''}`)}
     ${panel('إضافة عميل بعد البيع',`<form id="customer-form" class="form-grid"><label>اسم العميل أو المزرعة<input name="name" required maxlength="120"></label><label>بريد العميل<input type="email" name="email" required></label><label>اسم البيت<input name="siteName" maxlength="120" placeholder="مثال: Greenhouse-03" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" autocomplete="new-password" required></label><div class="actions"><button class="primary">إنشاء حساب العميل</button></div></form>`)}
@@ -221,7 +235,8 @@ function control(){
   return page('التحكم بالأجهزة','الأوامر المتاحة مرتبطة بصلاحية حسابك والبيت والجهاز المحدد.',`<div class="notice warn">زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. قبول Xiaoma للطلب لا يثبت حركة الجهاز؛ استخدم «فحص حالة الجهاز» للقراءة فقط.</div><div class="toolbar">${siteSelect()}</div><div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة تدعم نوع التحكم المحدد في هذا البيت.</p>'}</div>${panel('حالات الأوامر',table(['الجهاز','الأمر','الحالة','التوقيت'],commandRows))}`);
 }
 function alertsView(){
-  return page('التنبيهات','البلاغات مرتبطة ببيت وجهاز ووقت حدوثها.',`<div class="toolbar">${siteSelect()}</div>${panel('التنبيهات',table(['البيت','البلاغ','الأهمية','الوقت','الحالة'],scoped(state.alerts).map(a=>`<tr><td>${escapeHtml(siteName(a.site_id))}</td><td>${escapeHtml(a.title)}</td><td>${escapeHtml(a.severity)}</td><td>${date(a.occurred_at)}</td><td>${a.acknowledged_at?'مقروء':myRole()==='viewer'||myRole()==='support'?'جديد':`<button class="secondary" data-ack="${a.id}" type="button">تأكيد الاطلاع</button>`}</td></tr>`)))}`);
+  const severityLabels={info:'معلومة',warning:'تحذير',critical:'حرج'};
+  return page('التنبيهات','تظهر تنبيهات تأخر القياس لكل حساس حتى ترجع قراءة حديثة. تأكيد الاطلاع خاص بحسابك.',`<div class="toolbar">${siteSelect()}</div>${panel('التنبيهات',table(['البيت','البلاغ','الأهمية','وقت التنبيه','حالة القياس','اطلاعي'],scoped(state.alerts).map(a=>`<tr><td>${escapeHtml(siteName(a.site_id))}</td><td>${escapeHtml(a.title)}</td><td>${escapeHtml(severityLabels[a.severity]||a.severity)}</td><td>${date(a.occurred_at)}</td><td>${a.category==='stale_sensor'?(a.resolved_at?'عادت القراءة':'القياس متأخر'):'حدث'}</td><td>${a.user_acknowledged_at?'اطلعت':myRole()==='viewer'||myRole()==='support'?'جديد':`<button class="secondary" data-ack="${a.id}" type="button">تأكيد الاطلاع</button>`}</td></tr>`)))}`);
 }
 function historyView(){
   const readings=scoped(state.readings).map(r=>`<tr><td>قراءة ${escapeHtml(r.channel)}</td><td>${escapeHtml(siteName(r.site_id))}</td><td>${date(r.measured_at)}</td><td>${escapeHtml(r.value)} ${escapeHtml(r.unit)}</td></tr>`);
@@ -360,9 +375,10 @@ document.addEventListener('click',async event=>{
     try{await api(scope(`users/${remove.dataset.removeUser}`),{method:'DELETE'});await loadTenant();toast('تم سحب الوصول')}
     catch(error){toast(`تعذر سحب الوصول: ${error.message}`)}return;
   }
-  const acknowledge=event.target.closest('[data-ack]');if(acknowledge){try{await post(scope(`alerts/${acknowledge.dataset.ack}/ack`),{});await loadTenant();toast('تم تسجيل الاطلاع')}catch(error){toast(error.message)}return}
+  const acknowledge=event.target.closest('[data-ack]');if(acknowledge){try{await post(scope(`alerts/${acknowledge.dataset.ack}/ack`),{});await refreshAlertState();toast('تم تسجيل الاطلاع')}catch(error){toast(error.message)}return}
   const command=event.target.closest('[data-command]');if(command){
     const device=state.devices.find(d=>d.id===command.dataset.command);if(device)await sendDeviceCommands([device],command.dataset.action);
   }
 });
 boot();
+setInterval(()=>{if(state.me&&state.tenantId){void refreshVendorReadings();void refreshAlertState()}},5*60*1000);

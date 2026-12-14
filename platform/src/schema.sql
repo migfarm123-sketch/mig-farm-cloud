@@ -108,10 +108,17 @@ CREATE TABLE IF NOT EXISTS alerts (
   severity TEXT NOT NULL CHECK(severity IN ('info','warning','critical')),
   title TEXT NOT NULL,
   occurred_at TEXT NOT NULL,
+  resolved_at TEXT,
   acknowledged_by TEXT REFERENCES users(id),
   acknowledged_at TEXT
 );
 CREATE INDEX IF NOT EXISTS alerts_lookup ON alerts(tenant_id,site_id,occurred_at DESC);
+CREATE TABLE IF NOT EXISTS alert_acknowledgements (
+  alert_id TEXT NOT NULL REFERENCES alerts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  acknowledged_at TEXT NOT NULL,
+  PRIMARY KEY (alert_id,user_id)
+);
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

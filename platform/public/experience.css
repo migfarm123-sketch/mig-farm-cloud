@@ -124,3 +124,4 @@ html[lang="en"] .content-wrap{direction:ltr}
 }
 @media(max-width:480px){.metric-grid,.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric-card{padding:13px;min-height:134px}.metric-card .metric-value{font-size:1.45rem}.summary-grid .card{padding:12px;min-height:84px}.top-actions{gap:5px}.top-actions .language-toggle{padding:5px 7px;font-size:.7rem}.top-actions select{max-width:112px}.command-card{width:100%}}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+.alert-summary{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0}.alert-summary strong{font-size:14px}.alert-summary button{white-space:nowrap}@media(max-width:650px){.alert-summary{align-items:stretch;flex-direction:column}.alert-summary button{align-self:flex-start}}

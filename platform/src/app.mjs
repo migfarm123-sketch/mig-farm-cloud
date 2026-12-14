@@ -92,7 +92,7 @@ function sameOrigin(req) {
 }
 function cookie(token,secure,maxAge=43200) {return `mig_session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${maxAge}${secure?'; Secure':''}`;}
 
-export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),secureCookies=true}) {
+export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),secureCookies=true,refreshAlerts}) {
   return createServer(async (req,res)=>{
     try {
       const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);
@@ -224,9 +224,11 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           return json(res,imported?201:200,{imported,total:specs.length,siteId});
         }
         if (req.method==='GET'&&path==='/api/admin/customers') {
+          try { await refreshAlerts?.(); } catch {}
           const customers=await db.prepare(`SELECT tenants.id,tenants.name,tenants.created_at,
             (SELECT COUNT(*) FROM devices WHERE devices.tenant_id=tenants.id) AS device_count,
-            (SELECT COUNT(*) FROM memberships WHERE memberships.tenant_id=tenants.id AND memberships.role<>'support') AS user_count
+            (SELECT COUNT(*) FROM memberships WHERE memberships.tenant_id=tenants.id AND memberships.role<>'support') AS user_count,
+            (SELECT COUNT(*) FROM alerts WHERE alerts.tenant_id=tenants.id AND alerts.category='stale_sensor' AND alerts.resolved_at IS NULL) AS active_sensor_alerts
             FROM tenants ORDER BY tenants.created_at DESC`).all();
           return json(res,200,{customers});
         }
@@ -392,15 +394,22 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       }
       if (req.method==='GET'&&resource==='alerts') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
-        return json(res,200,{alerts:await permittedRows(db,'alerts',tenantId,ids,'occurred_at')});
+        try { await refreshAlerts?.(); } catch {}
+        if (!ids.length) return json(res,200,{alerts:[]});
+        const alerts=await db.prepare(`SELECT a.*,ack.acknowledged_at AS user_acknowledged_at
+          FROM alerts a LEFT JOIN alert_acknowledgements ack ON ack.alert_id=a.id AND ack.user_id=?
+          WHERE a.tenant_id=? AND a.site_id IN (${ids.map(()=>'?').join(',')})
+          ORDER BY a.occurred_at DESC LIMIT 500`).all(user.id,tenantId,...ids);
+        return json(res,200,{alerts});
       }
       if (req.method==='POST'&&resource.match(/^alerts\/[a-f0-9]{32}\/ack$/)) {
         if (membership.role==='viewer'||membership.role==='support') return error(res,403,'FORBIDDEN');
         const alertId=resource.split('/')[1];
         const alert=await db.prepare('SELECT id,site_id FROM alerts WHERE tenant_id=? AND id=?').get(tenantId,alertId);
         if (!alert||!siteIds.includes(alert.site_id)) return error(res,404,'NOT_FOUND');
-        await db.prepare('UPDATE alerts SET acknowledged_by=?,acknowledged_at=? WHERE tenant_id=? AND id=?').run(user.id,iso(now()),tenantId,alertId);
-        await audit(db,tenantId,user.id,'alert.ack','alert',alertId,{},now());
+        const saved=await db.prepare(`INSERT INTO alert_acknowledgements (alert_id,user_id,acknowledged_at)
+          VALUES (?,?,?) ON CONFLICT DO NOTHING`).run(alertId,user.id,iso(now()));
+        if(saved.changes) await audit(db,tenantId,user.id,'alert.ack','alert',alertId,{},now());
         return json(res,200,{ok:true});
       }
       if (req.method==='GET'&&resource==='commands') {

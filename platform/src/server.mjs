@@ -3,6 +3,7 @@ import { openDatabase } from './db.mjs';
 import { createApp } from './app.mjs';
 import { createXiaomaProvider } from './xiaoma-provider.mjs';
 import { ensurePlatformOwner } from './bootstrap-owner.mjs';
+import { createStaleSensorMonitor, ALERT_CHECK_MS } from './stale-sensor-alerts.mjs';
 
 const db=process.env.DATABASE_URL
   ? await (await import('./postgres-db.mjs')).openPostgresDatabase(process.env.DATABASE_URL)
@@ -22,5 +23,11 @@ const provider=process.env.MIG_XIAOMA_APP_ID&&process.env.MIG_XIAOMA_APP_KEY
       allowedDeviceIds:(process.env.MIG_XIAOMA_ALLOWED_DEVICE_IDS||'').split(',').map(id=>id.trim()).filter(Boolean)
     })
   : undefined;
-const app=createApp({db,provider,secureCookies:process.env.MIG_COOKIE_SECURE!=='0'});
-app.listen(port,host,()=>console.log(`Mig Farm Cloud API listening on http://${host}:${port}`));
+const alertMonitor=createStaleSensorMonitor({db,provider});
+const refreshAlerts=()=>alertMonitor.refresh();
+const app=createApp({db,provider,secureCookies:process.env.MIG_COOKIE_SECURE!=='0',refreshAlerts});
+app.listen(port,host,()=>{
+  console.log(`Mig Farm Cloud API listening on http://${host}:${port}`);
+  void refreshAlerts().catch(error=>console.error('Sensor alert check failed:',error.message));
+  setInterval(()=>void refreshAlerts().catch(error=>console.error('Sensor alert check failed:',error.message)),ALERT_CHECK_MS).unref();
+});
