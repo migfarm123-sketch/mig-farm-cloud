@@ -99,6 +99,7 @@
     'البيانات البيئية':'Environmental data','مراقبة الحساسات':'Sensor monitoring',
     'قراءات الهواء والتربة ووقت كل قياس، مع فتح تاريخ الحساس.':'Air and soil readings with measurement times and sensor history.',
     'بيانات التصميم المرجعي':'Reference design data','الحساس':'Sensor','الوحدة':'Unit','وقت القياس':'Measured at',
+    'وقت القياس لدى المورد':'Measured at vendor','اتصال الوحدة':'Unit connection',
     'لا توجد قراءة لحظية قبل ربط الجهاز والتحقق من وقت القياس ووقت وصول البيانات.':'Live readings require device connection and verification of measurement and arrival times.',
     'المعدات الخارجية':'Outdoor equipment','تظهر الوحدات التي يدعمها الجهاز المركب فقط.':'Only modules supported by the installed device are shown.',
     'الري':'Irrigation','رصد الآفات':'Pest monitoring','محطة الطقس':'Weather station','الشتلات':'Seedlings',
@@ -411,6 +412,7 @@
     if (document.title.startsWith('Mig Farm Cloud | ')) {
       document.title = 'Mig Farm Cloud | ' + (language === 'en' ? translate(document.getElementById('page-title')?.textContent || '') : (document.getElementById('page-title')?.textContent || 'مزرعتي'));
     }
+    window.dispatchEvent(new Event('migfarm:languagechange'));
   }
   function makeToggle(parent) {
     if (!parent) return;

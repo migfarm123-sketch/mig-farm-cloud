@@ -310,6 +310,7 @@ async function sendDeviceCommands(devices,action){
   toast(unconfigured?'موصل Xiaoma غير متاح؛ لم يُنفذ أي أمر فعلي.':`سُجل ${accepted} طلب، وتعذر ${failed}. إرسال الطلب لا يؤكد حركة الجهاز؛ راجع حالة Xiaoma.`);
 }
 document.addEventListener('submit',submitForm);
+window.addEventListener('migfarm:languagechange',()=>{if(state.me&&!$('#app-screen').hidden)render()});
 document.addEventListener('input',event=>{if(event.target.id==='opening-degree')state.openingDegree=event.target.value});
 document.addEventListener('change',async event=>{
   if(event.target.id==='tenant-select'){state.tenantId=event.target.value;state.siteId='';try{await loadTenant()}catch(error){toast(error.message)}}
