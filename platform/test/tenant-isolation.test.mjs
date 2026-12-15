@@ -44,6 +44,10 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
       const controls=await fetch(base+'/controls.css');
       assert.equal(controls.status,200);
       assert.match(await controls.text(),/control-tabs/);
+      const design=await fetch(base+'/design.css');
+      assert.equal(design.status,200);
+      assert.match(design.headers.get('content-type'),/text\/css/);
+      assert.match(await design.text(),/\.nav-icon/);
     });
     const login=async name=>(await request(base,'/api/login',{method:'POST',body:{email:`${name.toLowerCase()}@example.test`,password:pass}})).cookie;
     const viewer=await login('viewerA'),worker=await login('workerA'),owner=await login('admin'),customerOwner=await login('ownerA'),support=await login('support');

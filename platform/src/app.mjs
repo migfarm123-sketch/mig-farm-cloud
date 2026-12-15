@@ -23,6 +23,7 @@ const publicFiles=new Map([
   ['/refined.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'refined.css'))]],
   ['/language.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'language.css'))]],
   ['/experience.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'experience.css'))]],
+  ['/design.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'design.css'))]],
   ['/greenhouse.jpg', ['image/jpeg',readFileSync(join(publicDir,'greenhouse.jpg'))]],
   ['/mig-farm-logo.webp', ['image/webp',readFileSync(join(publicDir,'mig-farm-logo.webp'))]],
   ['/app.js', ['text/javascript; charset=utf-8',readFileSync(join(publicDir,'app.js'))]],
