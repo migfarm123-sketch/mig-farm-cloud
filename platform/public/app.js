@@ -53,7 +53,7 @@ const deviceStatus=device=>{
   const connection=state.liveSnapshot?.connections.find(item=>item.mac===device.vendor_mac);
   return connection?.online===true?'online':connection?.online===false?'offline':'unknown';
 };
-function showLogin(){tenantGeneration++;refreshGeneration++;window.garden?.clear();stopMonitor();resetApiReport();state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.controlLogs={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){$('#customer-password')?.close?.();tenantGeneration++;refreshGeneration++;window.garden?.clear();stopMonitor();resetApiReport();state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.controlLogs={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -442,11 +442,76 @@ function historyView(){
   const historyForm=sensors.length?`<form id="vendor-history-form" class="form-grid"><label>الحساس / Sensor<select name="deviceId" required>${sensors.map(device=>`<option value="${device.id}" ${device.id===state.historyDeviceId?'selected':''}>${escapeHtml(siteName(device.site_id))} · ${escapeHtml(device.name)}</option>`).join('')}</select></label><label>من / From<input type="date" name="from" value="${escapeHtml(from)}" required></label><label>إلى / To<input type="date" name="to" value="${escapeHtml(to)}" required></label><label>التجميع / Interval<select name="interval"><option value="d" ${state.historyInterval==='d'?'selected':''}>يومي / Daily</option><option value="h" ${state.historyInterval==='h'?'selected':''}>كل ساعة / Hourly</option></select></label><div class="actions"><button class="primary" ${state.historyLoading?'disabled':''}>${state.historyLoading?'جارٍ التحميل…':'عرض سجل المورد / Load history'}</button></div></form>`:'<p class="details">لا توجد حساسات Xiaoma مرتبطة بهذا البيت.</p>';
   const points=state.historyPoints?.map(point=>`<tr><td>${escapeHtml(point.timeVendor||'—')}</td><td>${escapeHtml(point.value)} ${escapeHtml(state.historyUnit)}</td></tr>`)||[];
   const historyBody=historyForm+(window.garden?.historyChart()||'')+(state.historyError?`<div class="notice warn">${escapeHtml(state.historyError)}</div>`:'')+(state.historyPoints?table(['وقت القياس لدى المورد','القيمة'],points):'');
-  return page('السجل','القراءات والأوامر المتاحة لحسابك فقط.',`<div class="toolbar">${siteSelect()}<button id="export-csv" class="secondary" type="button">تصدير القراءات CSV</button></div>${panel('سجل الحساسات من Xiaoma / Sensor history',historyBody)}${panel('الأحداث',table(['الحدث','البيت','التوقيت','النتيجة'],[...readings,...commands]))}${owner()?panel('سجل التدقيق',table(['الإجراء','المستخدم','الوقت'],state.audit.map(a=>`<tr><td>${escapeHtml(a.action)}</td><td>${escapeHtml(a.actor_user_id)}</td><td>${date(a.created_at)}</td></tr>`))):''}`);
+  return page('السجل','القراءات والأوامر المتاحة لحسابك فقط.',`<div class="toolbar">${siteSelect()}<button id="export-csv" class="secondary" type="button">تصدير القراءات CSV</button></div>${panel('سجل الحساسات من Xiaoma / Sensor history',historyBody)}${panel('الأحداث',table(['الحدث','البيت','التوقيت','النتيجة'],[...readings,...commands]))}${owner()?panel('سجل التدقيق',table(['الإجراء','المستخدم','الوقت'],state.audit.map(a=>`<tr><td>${a.action==='user.password.reset'?(window.migFarmLanguage?.current==='en'?'Customer password reset':'إعادة تعيين كلمة مرور العميل'):escapeHtml(a.action)}</td><td>${escapeHtml(a.actor_user_id)}</td><td>${date(a.created_at)}</td></tr>`))):''}`);
+}
+function openCustomerPassword(userId){
+  const member=state.users.find(user=>user.id===userId);
+  if(!owner()||!member?.canResetPassword||member.id===state.me.id||$('#customer-password'))return;
+  const tenantId=state.tenantId,actorId=state.me.id;
+  const t=(ar,en)=>window.migFarmLanguage?.current==='en'?en:ar;
+  const dialog=document.createElement('dialog');
+  dialog.id='customer-password';
+  dialog.className='g-dialog';
+  dialog.setAttribute('aria-labelledby','reset-title');
+  dialog.setAttribute('aria-describedby','reset-warning');
+  dialog.innerHTML=`<h3 id="reset-title">${t('إعادة تعيين كلمة المرور','Reset password')}</h3>
+    <bdi dir="ltr">${escapeHtml(member.email)}</bdi>
+    <p id="reset-warning">${t('سيتم تسجيل خروج العميل من كل الأجهزة عند الحفظ. تظل صلاحياته والبيوت المتاحة له كما هي.','Saving signs the customer out on all devices. Their permissions and greenhouse access stay the same.')}</p>
+    <form>
+      <label>${t('كلمة مرور المالك الحالية','Your current owner password')}<input name="currentPassword" type="password" autocomplete="current-password" required autofocus></label>
+      <label>${t('كلمة مرور جديدة للعميل (١٢ حرفًا على الأقل)','New customer password (at least 12 characters)')}<input name="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>${t('تأكيد كلمة المرور الجديدة','Confirm new password')}<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <div role="alert"></div>
+      <div class="reset-actions"><button class="primary" type="submit">${t('حفظ كلمة المرور','Save password')}</button>
+      <button class="secondary" type="button">${t('إلغاء','Cancel')}</button></div>
+    </form>`;
+  const form=dialog.querySelector('form'),notice=form.querySelector('[role="alert"]');
+  const cancel=form.querySelector('.secondary'),save=form.querySelector('.primary');
+  const current=()=>state.tenantId===tenantId&&state.me?.id===actorId&&owner();
+  cancel.onclick=()=>dialog.close();
+  dialog.addEventListener('cancel',event=>{if(save.disabled)event.preventDefault()});
+  dialog.addEventListener('close',()=>{form.reset();dialog.remove()},{once:true});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();event.stopPropagation();
+    if(save.disabled||!dialog.open)return;
+    if(!current()){dialog.close();return}
+    const {currentPassword,newPassword,confirmPassword}=formData(form);
+    if(newPassword!==confirmPassword){
+      notice.textContent=t('كلمتا المرور غير متطابقتين.','The passwords do not match.');
+      form.elements.confirmPassword.focus();return;
+    }
+    save.disabled=cancel.disabled=true;
+    notice.textContent='';
+    save.textContent=t('جارٍ الحفظ…','Saving…');
+    try{
+      await post(scope(`users/${member.id}/reset-password`),{currentPassword,newPassword});
+      dialog.close();
+      if(!current())return;
+      toast(t('تم تغيير كلمة مرور العميل وتسجيل خروجه من كل الأجهزة.','Password reset. The customer was signed out of all devices.'));
+      void api(scope('audit')).then(data=>{if(current())state.audit=data.events}).catch(()=>{});
+    }catch(error){
+      if(!current()){dialog.close();return}
+      if(error.message==='AUTH_REQUIRED'){dialog.close();showLogin();toast(t('سجّل الدخول مرة أخرى.','Please sign in again.'));return}
+      const errors={
+        INVALID_PASSWORD:t('كلمة مرور المالك غير صحيحة.','Incorrect owner password.'),
+        WEAK_PASSWORD:t('استخدم ١٢ حرفًا على الأقل بدون مسافات في البداية أو النهاية.','Use at least 12 characters excluding surrounding spaces.'),
+        CHOOSE_DIFFERENT_PASSWORD:t('اختَر كلمة مرور جديدة تختلف عن كلمتَي مرور المالك والعميل.','Choose a different password from the existing owner and customer passwords.'),
+        NOT_FOUND:t('الحساب غير متاح لإعادة التعيين. حدّث الصفحة.','This account cannot be reset. Refresh the page.'),
+        ACCOUNT_CHANGED:t('تغيّرت بيانات الحساب. حدّث الصفحة.','Account changed. Refresh the page.')
+      };
+      notice.textContent=errors[error.message]||t('تعذر تأكيد تغيير كلمة المرور. تحقّق من الاتصال وسجل التدقيق.','Could not confirm the password change. Check the connection and audit log.');
+      form.elements.currentPassword.value='';
+      form.elements.currentPassword.focus();
+      save.disabled=cancel.disabled=false;
+      save.textContent=t('حفظ كلمة المرور','Save password');
+    }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 function usersView(){
   if(!owner())return page('المستخدمون','لا توجد صلاحية لهذه الصفحة.','');
-  const members=state.users.map(member=>`<section class="panel"><div class="row"><div><strong>${escapeHtml(member.email)}</strong><p class="details">${roleLabels[member.role]||member.role}${member.expires_at?` · ينتهي ${date(member.expires_at)}`:''}</p></div>${member.id===state.me.id?'<span class="badge">حسابك</span>':`<button class="ghost" type="button" data-remove-user="${member.id}" data-remove-email="${escapeHtml(member.email)}">سحب الوصول</button>`}</div>${member.id===state.me.id||member.role==='support'?'':`<form data-user-scope="${member.id}"><div class="form-grid"><label>الدور<select name="role">${['viewer','worker','engineer'].map(role=>`<option value="${role}" ${role===member.role?'selected':''}>${roleLabels[role]}</option>`).join('')}</select></label></div><div class="check-grid">${state.sites.map(site=>`<label><input type="checkbox" name="siteIds" value="${site.id}" ${member.siteIds.includes(site.id)?'checked':''}> ${escapeHtml(site.name)}</label>`).join('')}</div><div class="actions"><button class="secondary">حفظ الصلاحيات</button></div></form>`}</section>`).join('');
+  const members=state.users.map(member=>`<section class="panel"><div class="row member-heading"><div><strong>${escapeHtml(member.email)}</strong><p class="details">${roleLabels[member.role]||member.role}${member.expires_at?` · ينتهي ${date(member.expires_at)}`:''}</p></div>${member.id===state.me.id?'<span class="badge">حسابك</span>':`<div class="member-actions">${member.canResetPassword?`<button class="secondary" type="button" data-reset-password="${member.id}" aria-haspopup="dialog">${window.migFarmLanguage?.current==='en'?'Reset password':'إعادة تعيين كلمة المرور'}</button>`:''}<button class="ghost" type="button" data-remove-user="${member.id}" data-remove-email="${escapeHtml(member.email)}">سحب الوصول</button></div>`}</div>${member.id===state.me.id||member.role==='support'?'':`<form data-user-scope="${member.id}"><div class="form-grid"><label>الدور<select name="role">${['viewer','worker','engineer'].map(role=>`<option value="${role}" ${role===member.role?'selected':''}>${roleLabels[role]}</option>`).join('')}</select></label></div><div class="check-grid">${state.sites.map(site=>`<label><input type="checkbox" name="siteIds" value="${site.id}" ${member.siteIds.includes(site.id)?'checked':''}> ${escapeHtml(site.name)}</label>`).join('')}</div><div class="actions"><button class="secondary">حفظ الصلاحيات</button></div></form>`}</section>`).join('');
   return page('المستخدمون والصلاحيات','أنشئ حسابًا وحدد دوره والبيوت التي يراها. دخول الدعم محدود بمدة ويسجل في التدقيق.',panel('أعضاء العميل',members||'<p class="details">لا توجد حسابات.</p>')+panel('إضافة مستخدم',`<form id="user-form"><div class="form-grid"><label>البريد الإلكتروني<input type="email" name="email" required></label><label>كلمة مرور أولية<input type="password" name="password" minlength="12" required></label><label>الدور<select name="role"><option value="viewer">مشاهد</option><option value="worker">عميل</option><option value="engineer">فني</option></select></label></div><h4>البيوت المتاحة</h4><div class="check-grid">${state.sites.map(s=>`<label><input type="checkbox" name="siteIds" value="${s.id}"> ${escapeHtml(s.name)}</label>`).join('')||'أنشئ بيتًا أولًا.'}</div><div class="actions"><button class="primary">إنشاء الحساب</button></div></form>`)+panel('إذن دعم مؤقت',`<form id="support-form" class="form-grid"><label>بريد موظف الدعم المسجل<input type="email" name="email" required></label><label>المدة بالدقائق<input type="number" name="minutes" min="1" max="1440" value="30" required></label><div class="actions"><button class="secondary">منح الوصول</button></div></form>`));
 }
 function equipment(){return page('الأجهزة الخارجية','الري، رصد الآفات، محطة الطقس، رطوبة التربة، ومراقبة الشتلات.',`<div class="notice">يمكن للمالك فحص قوائم المعدات الخارجية من لوحة الإدارة. ظهور جهاز في قائمة المورد لا يخصصه تلقائيًا لعميل.</div><div class="grid">${['نظام الري','رصد الآفات','محطة الطقس','رطوبة التربة','مراقبة الشتلات'].map(name=>`<div class="card"><small>بانتظار الربط</small><strong>${name}</strong></div>`).join('')}</div>`)}
@@ -615,6 +680,8 @@ document.addEventListener('click',async event=>{
   const site=event.target.closest('[data-select-site]');if(site){window.garden?.reset();state.historyPoints=null;state.historyDeviceId='';state.selectedDeviceIds.clear();resetApiReport();state.diagnosis=null;state.siteId=site.dataset.selectSite;state.view='monitoring';render();return}
   if(event.target.closest('#export-csv')){downloadCsv();return}
   if(event.target.closest('#logout')){try{await post('/api/logout',{})}finally{showLogin()};return}
+  const reset=event.target.closest('[data-reset-password]');
+  if(reset){openCustomerPassword(reset.dataset.resetPassword);return}
   const remove=event.target.closest('[data-remove-user]');if(remove){
     if(!window.confirm(window.migFarmLanguage?.current==='en'
       ?`Remove access for “${remove.dataset.removeEmail}” from this customer?`

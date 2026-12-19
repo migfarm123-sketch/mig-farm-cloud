@@ -135,6 +135,14 @@
 .g-dialog fieldset div{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .g-dialog input{width:100%;min-width:0;padding:7px 10px;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px}
 .g-dialog [role=alert]{color:var(--alert)}
+.member-heading,.member-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;overflow-wrap:anywhere}
+#customer-password bdi{display:block;color:var(--green);font-weight:600;margin-block-start:5px}
+#customer-password form{display:grid;gap:13px}
+#customer-password [role=alert]{font-size:.93rem}
+#customer-password [role=alert]:empty{display:none}
+#customer-password .reset-actions{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+#customer-password .reset-actions button{margin-top:4px}
+#customer-password input{font:inherit;min-height:42px}
 
 [data-theme=night] .g-scene{background:radial-gradient(ellipse,#255546,#163c35);border-color:#315a4a}
 [data-theme=night] .g-scene footer{color:#bfdfd2}

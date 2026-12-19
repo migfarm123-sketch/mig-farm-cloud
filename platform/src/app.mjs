@@ -14,6 +14,15 @@ const iso = date => new Date(date).toISOString();
 const json = (res,status,data,headers={}) => {res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers});res.end(JSON.stringify(data));};
 const error = (res,status,code) => json(res,status,{error:code});
 const clean = value => typeof value === 'string' ? value.trim() : '';
+// Passwords belong to the user, so a reset from one customer must never
+// affect another customer's login or a privileged account.
+const resetEligible = `EXISTS (
+  SELECT 1 FROM memberships m
+  WHERE m.user_id=users.id AND m.tenant_id=? AND m.role IN ('worker','viewer','engineer')
+    AND (m.expires_at IS NULL OR m.expires_at>?)
+    AND NOT EXISTS (SELECT 1 FROM platform_owners p WHERE p.user_id=m.user_id)
+    AND NOT EXISTS (SELECT 1 FROM memberships other WHERE other.user_id=m.user_id AND other.tenant_id<>m.tenant_id)
+)`;
 const publicDir=join(dirname(fileURLToPath(import.meta.url)),'..','public');
 const publicFiles=new Map([
   ...Object.entries({
@@ -167,7 +176,15 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         const user=await db.prepare('SELECT id,email,password_hash FROM users WHERE email=?').get(email);
         if (!user||!verifyPassword(body.password||'',user.password_hash)) return error(res,401,'INVALID_CREDENTIALS');
         const token=newToken(),timestamp=now();
-        await db.prepare('INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)').run(tokenHash(token),user.id,iso(timestamp+43200000),iso(timestamp));
+        // Serialize session creation with password changes, including a login already in flight.
+        const created=await db.transaction(async()=>{
+          const lock=db.backend==='postgres'?' FOR UPDATE':'';
+          const valid=await db.prepare('SELECT id FROM users WHERE id=? AND password_hash=?'+lock).get(user.id,user.password_hash);
+          if (!valid) return false;
+          await db.prepare('INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)').run(tokenHash(token),user.id,iso(timestamp+43200000),iso(timestamp));
+          return true;
+        });
+        if (!created) return error(res,401,'INVALID_CREDENTIALS');
         return json(res,200,{id:user.id,email:user.email},{'Set-Cookie':cookie(token,secureCookies)});
       }
 
@@ -186,8 +203,13 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         const body=await bodyJson(req),record=await db.prepare('SELECT password_hash FROM users WHERE id=?').get(user.id);
         if (!verifyPassword(body.currentPassword||'',record.password_hash)) return error(res,403,'INVALID_PASSWORD');
         let hashed;try{hashed=hashPassword(body.newPassword)}catch{return error(res,400,'WEAK_PASSWORD')}
-        await db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashed,user.id);
-        await db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id,user.token_hash);
+        const changed=await db.transaction(async()=>{
+          const result=await db.prepare('UPDATE users SET password_hash=? WHERE id=? AND password_hash=?').run(hashed,user.id,record.password_hash);
+          if (!result.changes) return false;
+          await db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(user.id,user.token_hash);
+          return true;
+        });
+        if (!changed) return error(res,409,'ACCOUNT_CHANGED');
         return json(res,200,{ok:true});
       }
       if (req.method==='GET'&&path==='/api/tenants') {
@@ -623,9 +645,11 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       }
       if (req.method==='GET'&&resource==='users') {
         if (!platformOwner) return error(res,403,'FORBIDDEN');
-        const rows=await db.prepare('SELECT users.id,users.email,memberships.role,memberships.expires_at FROM memberships JOIN users ON users.id=memberships.user_id WHERE memberships.tenant_id=? ORDER BY users.email').all(tenantId);
-        const users=await Promise.all(rows.map(async row=>({
-          ...row,siteIds:(await db.prepare('SELECT site_id FROM user_sites WHERE tenant_id=? AND user_id=?').all(tenantId,row.id)).map(item=>item.site_id)
+        const rows=await db.prepare(`SELECT users.id,users.email,memberships.role,memberships.expires_at,
+          ${resetEligible} AS eligible FROM memberships JOIN users ON users.id=memberships.user_id
+          WHERE memberships.tenant_id=? ORDER BY users.email`).all(tenantId,iso(now()),tenantId);
+        const users=await Promise.all(rows.map(async ({eligible,...row})=>({
+          ...row,canResetPassword:Boolean(eligible),siteIds:(await db.prepare('SELECT site_id FROM user_sites WHERE tenant_id=? AND user_id=?').all(tenantId,row.id)).map(item=>item.site_id)
         })));
         return json(res,200,{users});
       }
@@ -647,6 +671,29 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           await audit(db,tenantId,user.id,'user.create','user',id,{email,role,siteIds:requested},now());
         });
         return json(res,201,{id,email,role});
+      }
+      if (req.method==='POST'&&/^users\/[a-f0-9]{32}\/reset-password$/.test(resource)) {
+        if (!platformOwner) return error(res,403,'FORBIDDEN');
+        const targetId=resource.split('/')[1];
+        const target=await db.prepare(`SELECT password_hash FROM users WHERE id=? AND ${resetEligible}`)
+          .get(targetId,tenantId,iso(now()));
+        if (!target) return error(res,404,'NOT_FOUND');
+        const {currentPassword,newPassword}=await bodyJson(req);
+        const actor=await db.prepare('SELECT password_hash FROM users WHERE id=?').get(user.id);
+        if (!verifyPassword(currentPassword,actor?.password_hash)) return error(res,403,'INVALID_PASSWORD');
+        if (typeof newPassword!=='string'||newPassword.trim().length<12) return error(res,400,'WEAK_PASSWORD');
+        if (newPassword===currentPassword||verifyPassword(newPassword,target.password_hash)) return error(res,400,'CHOOSE_DIFFERENT_PASSWORD');
+        const hashed=hashPassword(newPassword);
+        const updated=await db.transaction(async()=>{
+          const result=await db.prepare(`UPDATE users SET password_hash=? WHERE id=? AND password_hash=? AND ${resetEligible}`)
+            .run(hashed,targetId,target.password_hash,tenantId,iso(now()));
+          if (!result.changes) return false;
+          await db.prepare('DELETE FROM sessions WHERE user_id=?').run(targetId);
+          await audit(db,tenantId,user.id,'user.password.reset','user',targetId,{},now());
+          return true;
+        });
+        if (!updated) return error(res,409,'ACCOUNT_CHANGED');
+        return json(res,200,{ok:true});
       }
       if (req.method==='PUT'&&/^users\/[a-f0-9]{32}\/scope$/.test(resource)) {
         if (!platformOwner) return error(res,403,'FORBIDDEN');
