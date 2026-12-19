@@ -57,7 +57,8 @@
 .g-scene footer button,.g-scene header button{pointer-events:auto}
 .g-scene footer button:not(.g-tool){color:inherit;font-size:.79rem;font-weight:650}
 .g-scene .g-tool{background:#ffffffd9;color:#194b41;border:1px solid #ccdfd6;box-shadow:0 2px 4px #10463408}
-.g-scene header h3{font-size:1.13rem;font-weight:720;max-width:clamp(115px,19vw,320px)}
+.g-scene header>div:first-child{min-width:0}
+.g-scene header h3{font-size:1.13rem;font-weight:720;min-width:0;max-width:320px}
 .g-scene header h3 bdi{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .g-scene header .g-sites{width:22px;height:22px;color:var(--green)}
 .g-scene .g-status,.g-state{font-size:.77rem;color:var(--muted);font-weight:650;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
@@ -178,6 +179,10 @@
   .g-advice{flex-wrap:wrap;gap:11px}.g-advice>div:nth-child(2){flex:1 1 76%}
   .shell:not(.customer) .top-actions{flex-wrap:wrap}
 }
+@media(min-width:601px) and (max-width:910px){
+  .g-scene header h3{font-size:1.02rem}
+  .g-scene header>div{gap:7px}
+}
 @media(max-width:600px){
   .shell.customer{padding-inline:13px}
   .customer .logo{width:93px}.customer .logo .brand-logo{width:90px}
@@ -193,6 +198,8 @@
   .g-scene header .g-sites{display:none}
   .g-heading h2 .g-ic{display:none}
   .g-scene header .g-status{font-size:.68rem;padding:4px 7px}
+  .g-scene header>div:first-child{min-width:0}
+  .g-scene header .g-status{flex:none}
   .g-scene{min-height:clamp(325px,82vw,395px);border-radius:17px}
   .g-scene .g-tool{width:33px;height:33px;border-radius:10px}.g-tool .g-ic{height:17px}
   .g-world{inset:53px 2% 49px}.g-world .g-chip{font-size:.79rem;gap:2px;padding:4px 7px;border-radius:10px}
@@ -221,8 +228,7 @@
   .g-devices .g-device{grid-template-columns:28px minmax(0,1fr)}
   .g-device .g-icon{width:28px;height:29px}.g-device bdi{font-size:.76rem}
   .g-scene header .g-status .g-ic{display:none}
-  .g-scene header>div:first-child{flex-wrap:wrap}
-  .g-scene header h3{max-width:31vw;font-size:.77rem}
+  .g-scene header h3{max-width:34vw;font-size:.77rem}
   .g-scene header .g-status{font-size:.63rem}
   .g-scene header{inset-inline:10px}
   .g-metric-top strong{font-size:.75rem}
