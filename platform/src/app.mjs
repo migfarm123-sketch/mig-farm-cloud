@@ -16,6 +16,11 @@ const error = (res,status,code) => json(res,status,{error:code});
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const publicDir=join(dirname(fileURLToPath(import.meta.url)),'..','public');
 const publicFiles=new Map([
+  ...Object.entries({
+    'garden.css':'text/css; charset=utf-8','greenhouse.js':'text/javascript; charset=utf-8',
+    'garden.js':'text/javascript; charset=utf-8','farm-worker.js':'text/javascript; charset=utf-8',
+    'manifest.webmanifest':'application/manifest+json','farm-192.png':'image/png','farm-512.png':'image/png'
+  }).map(([file,type])=>['/'+file,[type,readFileSync(join(publicDir,file))]]),
   ['/', ['text/html; charset=utf-8',readFileSync(join(publicDir,'index.html'))]],
   ['/app.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'app.css'))]],
   ['/controls.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'controls.css'))]],
@@ -85,6 +90,14 @@ async function validSiteScope(db,tenantId,ids) {
   if (!ids.length) return true;
   const rows=await db.prepare(`SELECT id FROM sites WHERE tenant_id=? AND id IN (${ids.map(()=>'?').join(',')})`).all(tenantId,...ids);
   return rows.length===ids.length;
+}
+// Only bundled font subsets are public. A local zero-install checkout can use system fonts.
+for (const [family,script] of [['cairo','arabic'],['inter','latin']]) {
+  const filename=family+'-'+script+'-wght-normal.woff2';
+  try {
+    const data=readFileSync(join(publicDir,'..','node_modules','@fontsource-variable',family,'files',filename));
+    publicFiles.set('/'+family+'.woff2',['font/woff2',data]);
+  } catch(error) { if(error.code!=='ENOENT')throw error; }
 }
 function sameOrigin(req) {
   const origin=req.headers.origin;

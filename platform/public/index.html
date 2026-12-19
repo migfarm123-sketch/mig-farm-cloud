@@ -13,6 +13,11 @@
   <link rel="stylesheet" href="/language.css">
   <link rel="stylesheet" href="/experience.css">
   <link rel="stylesheet" href="/design.css">
+  <link rel="stylesheet" href="/garden.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/farm-192.png">
+  <script src="/greenhouse.js" defer></script>
+  <script src="/garden.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/language.js" defer></script>
 </head>
@@ -38,11 +43,12 @@
       <div class="sidebar-note">القراءات وحالة الأجهزة من Xiaoma. راجع وقت القياس قبل الاعتماد على أي قيمة.</div>
     </aside>
     <div class="content-wrap">
-      <header class="topbar"><div class="topbar-crumb"><img class="mobile-brand-logo" src="/mig-farm-logo.webp" alt="Mig Farm"><span class="menu-glyph" aria-hidden="true">☰</span><span>⌂ الرئيسية</span><span>/</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
+      <header class="topbar"><div class="topbar-crumb"><img class="mobile-brand-logo" src="/mig-farm-logo.webp" alt="Mig Farm"><span class="menu-glyph" aria-hidden="true">☰</span><span>⌂ الرئيسية</span><span>/</span><h1 id="page-title">مزرعتي</h1></div><div class="top-actions"><span id="garden-tools"></span><select id="tenant-select" aria-label="العميل"></select><span id="user-email"></span><button id="logout" class="ghost" type="button">خروج</button></div></header>
       <div class="page-tabs" aria-label="الصفحة المفتوحة"><span>‹</span><div class="page-tab">● <span id="current-tab-title">مزرعتي</span></div><span>›</span></div>
       <main id="content" class="content" tabindex="-1"></main>
     </div>
   </div>
+  <nav id="garden-dock" aria-label="تنقل" hidden></nav>
   <div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
