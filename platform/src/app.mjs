@@ -66,7 +66,7 @@ async function visibleSiteIds(db,tenantId,userId,role) {
   return (await db.prepare('SELECT sites.id FROM sites JOIN user_sites ON user_sites.site_id=sites.id AND user_sites.tenant_id=sites.tenant_id WHERE sites.tenant_id=? AND user_sites.user_id=?').all(tenantId,userId)).map(row=>row.id);
 }
 function selectedSiteIds(url,allIds) {
-  const id=url.searchParams.get('site_id');
+  const id=url.searchParams.get('site_id')||url.searchParams.get('siteId');
   if (!id) return allIds;
   if (!allIds.includes(id)) return null;
   return [id];
@@ -92,6 +92,45 @@ function sameOrigin(req) {
   return origin===`https://${req.headers.host}` || origin===`http://${req.headers.host}`;
 }
 function cookie(token,secure,maxAge=43200) {return `mig_session=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${maxAge}${secure?'; Secure':''}`;}
+
+// Share each read within this request only. Command dispatch performs its own independent checks.
+async function readControls(devices,role,provider,now,{includeOffline=false}={}) {
+  const gateways=new Map();
+  let catalogue;
+  async function readDevice(device) {
+    const mac=device.vendor_mac;
+    if(!gateways.has(mac))gateways.set(mac,provider.getOnlineStatus({mac}).catch(()=>null));
+    const connection=await gateways.get(mac);
+    const commandEnabled=Boolean(controlRoles.has(role)&&provider.isCommandAllowed?.(device.vendor_device_id,device.vendor_method));
+    const base={deviceId:device.id,commandEnabled,online:connection?.online??null,
+      onlineTimeVendor:connection?.onlineTimeVendor??null,ready:false};
+    // Do not poll the catalogue and every channel on a disconnected gateway.
+    if(!includeOffline&&base.online!==true) {
+      return {...base,checkedAt:iso(now()),vendorMatches:null,statusCode:null,statusAvailable:false,actions:[],
+        skipped:base.online===false?'DEVICE_OFFLINE':'CONNECTION_UNKNOWN'};
+    }
+    catalogue??=provider.listDevices();
+    const vendorMatches=matchesControlChannel(device,await catalogue);
+    const status=await provider.getControlStatus({mac,address:device.vendor_address,deviceClassId:device.vendor_class_id}).catch(()=>null);
+    const statusCode=status?.statusCode??null;
+    const actions=JSON.parse(device.capabilities).map(action=>{
+      try {
+        const payload=buildXiaomaControlPayload({mac,address:device.vendor_address,
+          deviceClassId:device.vendor_class_id,method:device.vendor_method,action,
+          ...(action==='percentage'?{value:100}:{})});
+        return {action,controlCode:action==='percentage'?null:payload.control};
+      } catch { return {action,controlCode:null}; }
+    });
+    return {...base,checkedAt:iso(now()),vendorMatches,statusCode,actions,statusAvailable:status!==null,
+      ready:vendorMatches&&commandEnabled&&base.online===true&&usableControlStatus(device.vendor_method,statusCode)
+        &&actions.some(item=>item.controlCode!==null||(device.vendor_method===1&&item.action==='percentage'))};
+  }
+  const checks=[];
+  for(let i=0;i<devices.length;i+=4) {
+    checks.push(...await Promise.all(devices.slice(i,i+4).map(readDevice)));
+  }
+  return checks;
+}
 
 export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),secureCookies=true,refreshAlerts}) {
   return createServer(async (req,res)=>{
@@ -386,34 +425,28 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           throw cause;
         }
       }
+      if (req.method==='GET'&&resource==='control-readiness') {
+        const ids=selectedSiteIds(url,siteIds);
+        if(!ids)return error(res,404,'NOT_FOUND');
+        const devices=(await permittedRows(db,'devices',tenantId,ids,'created_at'))
+          .filter(d=>d.vendor_mac&&d.vendor_class_id!==null&&d.vendor_address!==null&&!d.vendor_data_class);
+        try {
+          const checks=await readControls(devices,membership.role,provider,now);
+          return json(res,200,{checks,checkedAt:iso(now())});
+        } catch(cause) {
+          if(cause instanceof ProviderUnavailable)return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          if(cause instanceof XiaomaApiError)return error(res,502,cause.code);
+          throw cause;
+        }
+      }
       if (req.method==='GET'&&/^devices\/[a-f0-9]{32}\/command-readiness$/.test(resource)) {
         const deviceId=resource.split('/')[1];
         const device=await db.prepare('SELECT * FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
         if (!device.vendor_mac||device.vendor_address===null||device.vendor_class_id===null||device.vendor_data_class) return error(res,409,'CONTROL_NOT_LINKED');
         try {
-          const catalogue=await provider.listDevices();
-          const vendorMatches=matchesControlChannel(device,catalogue);
-          const [onlineResult,statusResult]=await Promise.allSettled([
-            provider.getOnlineStatus({mac:device.vendor_mac}),
-            provider.getControlStatus({mac:device.vendor_mac,address:device.vendor_address,deviceClassId:device.vendor_class_id})
-          ]);
-          const connection=onlineResult.status==='fulfilled'?onlineResult.value:null;
-          const statusCode=statusResult.status==='fulfilled'?statusResult.value.statusCode:null;
-          const commandEnabled=Boolean(controlRoles.has(membership.role)&&provider.isCommandAllowed?.(device.vendor_device_id,device.vendor_method));
-          const actions=JSON.parse(device.capabilities).map(action=>{
-            try {
-              const payload=buildXiaomaControlPayload({mac:device.vendor_mac,address:device.vendor_address,
-                deviceClassId:device.vendor_class_id,method:device.vendor_method,action,
-                ...(action==='percentage'?{value:100}:{})});
-              return {action,controlCode:action==='percentage'?null:payload.control};
-            } catch { return {action,controlCode:null}; }
-          });
-          return json(res,200,{deviceId,checkedAt:iso(now()),vendorMatches,commandEnabled,
-            online:connection?.online??null,onlineTimeVendor:connection?.onlineTimeVendor??null,
-            statusCode,actions,statusAvailable:statusResult.status==='fulfilled',
-            ready:vendorMatches&&commandEnabled&&connection?.online===true&&usableControlStatus(device.vendor_method,statusCode)
-              &&actions.some(item=>item.controlCode!==null||(device.vendor_method===1&&item.action==='percentage'))});
+          const [check]=await readControls([device],membership.role,provider,now,{includeOffline:true});
+          return json(res,200,check);
         } catch (cause) {
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
           if (cause instanceof XiaomaApiError) return error(res,502,cause.code);

@@ -41,11 +41,18 @@ const deviceName=id=>state.devices.find(d=>d.id===id)?.name||'جهاز غير م
 const scoped=items=>state.siteId?items.filter(x=>x.site_id===state.siteId):items;
 const deviceStatus=device=>{
   if(!device.vendor_mac)return device.connection_status;
+  if(state.view==='control'&&!device.vendor_data_class){
+    const check=state.controlReadiness[device.id];
+    if(!freshCheck(check))return 'unknown';
+    if(check.online!==true)return check.online===false?'offline':'unknown';
+    if(state.controlStatuses[device.id]?.connection?.online===false)return 'offline';
+    return 'online';
+  }
   if(state.liveError)return 'unknown';
   const connection=state.liveSnapshot?.connections.find(item=>item.mac===device.vendor_mac);
   return connection?.online===true?'online':connection?.online===false?'offline':'unknown';
 };
-function showLogin(){resetApiReport();state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.controlLogs={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
+function showLogin(){stopMonitor();resetApiReport();state.me=null;state.tenantId=null;state.siteId='';state.view='overview';state.controlMode='switch';state.controlStatuses={};state.controlReadiness={};state.controlLogs={};state.selectedDeviceIds.clear();state.tenants=[];state.adminCustomers=[];state.vendorDevices=null;state.live=null;state.liveSnapshot=null;state.liveCheckedAt=null;state.liveError='';state.diagnosis=null;state.diagnosisError='';state.historyPoints=null;state.historyDeviceId='';state.historyError='';state.farms=[];state.sites=[];state.devices=[];state.readings=[];state.alerts=[];state.commands=[];state.audit=[];state.users=[];$('#content').innerHTML='';$('#nav').innerHTML='';$('#login-screen').hidden=false;$('#app-screen').hidden=true}
 function showApp(){ $('#login-screen').hidden=true;$('#app-screen').hidden=false;$('#user-email').textContent=state.me.email;}
 async function boot(){
   try{state.me=await api('/api/me');state.view=owner()?'admin':'overview';showApp();await loadTenants()}catch{showLogin()}
@@ -284,10 +291,88 @@ function monitoring(){
 }
 const controlModes={switch:{label:'فتح وغلق',actions:[['open','فتح'],['close','غلق']]},shade:{label:'طي وفرد',actions:[['collapse','طي'],['stop','إيقاف'],['expand','فرد']]},percentage:{label:'نسبة الفتح',actions:[['percentage','إرسال النسبة'],['close','غلق']]}};
 let sending=false;
+const POLL_MS=30000,MAX_CHECK_AGE=60000;
+let monitor=null;
+function stopMonitor(){
+  if(!monitor)return;
+  clearTimeout(monitor.timer);
+  monitor.controller?.abort();
+  monitor=null;
+}
+function syncMonitor(){
+  const active=state.me&&state.view==='control'&&state.tenantId&&!document.hidden&&!sending
+    &&scoped(state.devices).some(d=>d.vendor_mac&&!d.vendor_data_class);
+  const key=active?[tenantGeneration,state.tenantId,state.siteId].join('/'):'';
+  if((monitor?.key||'')===key)return;
+  stopMonitor();
+  if(!active)return;
+  const session={key,checked:null,error:false,busy:false};
+  monitor=session;
+  state.controlReadiness={};
+  state.controlStatuses={};
+  session.timer=setTimeout(()=>pollControls(session),0);
+}
+async function pollControls(session){
+  if(!session||monitor!==session||session.busy)return;
+  clearTimeout(session.timer);
+  const started=Date.now();
+  session.busy=true;
+  const controller=new AbortController();
+  session.controller=controller;
+  const timeout=setTimeout(()=>controller.abort(),25000);
+  const targets=scoped(state.devices).filter(d=>d.vendor_mac&&!d.vendor_data_class);
+  const previous=new Map(targets.map(d=>[d.id,[state.controlReadiness[d.id],state.controlStatuses[d.id]]]));
+  try{
+    const filter=state.siteId?'?site_id='+encodeURIComponent(state.siteId):'';
+    const result=await api(scope('control-readiness')+filter,{signal:controller.signal});
+    if(monitor!==session)return;
+    if(!Array.isArray(result.checks)||Date.now()-started>=MAX_CHECK_AGE)throw Error('INVALID_RESPONSE');
+    const checks=new Map(result.checks.map(check=>[check.deviceId,check]));
+    for(const device of targets){
+      const [readiness,status]=previous.get(device.id);
+      if(readiness!==state.controlReadiness[device.id]||status!==state.controlStatuses[device.id]
+        ||readiness?.loading||status?.loading)continue;
+      const check=checks.get(device.id);
+      rememberChannel(device,check||{ready:false,error:'CONTROL_NOT_LINKED'});
+    }
+    session.checked=new Date().toISOString();
+    session.error=targets.some(device=>checks.get(device.id)?.online==null);
+  }catch(error){
+    if(monitor!==session)return;
+    if(error.message==='AUTH_REQUIRED'){showLogin();return}
+    session.error=true;
+    for(const device of targets)rememberChannel(device,{ready:false,error:'CONNECTION_UNKNOWN'});
+  }finally{
+    clearTimeout(timeout);
+    if(monitor===session){
+      session.busy=false;
+      session.controller=null;
+      session.timer=setTimeout(()=>pollControls(session),Math.max(1000,POLL_MS-(Date.now()-started)));
+      render();
+    }
+  }
+}
+function monitorPanel(devices){
+  if(!monitor)return '';
+  const ready=devices.filter(d=>d.capabilities.some(action=>canSend(d,action))).length;
+  const offline=devices.length>0&&devices.every(d=>deviceStatus(d)==='offline');
+  const label=monitor.error?'تعذر تحديث الاتصال':!monitor.checked?'جارٍ التحقق من الاتصال…':
+    offline?'اللوحة غير متصلة':ready?'جاهز للإرسال':'لا توجد قنوات جاهزة';
+  return `<section class="connection-watch" aria-live="polite">
+    <div><strong>${label}</strong> <bdi>${ready} / ${devices.length}</bdi>
+    <p class="details"><span>فحص تلقائي كل 30 ثانية</span>${monitor.checked?` · <span>آخر فحص</span> <bdi>${date(monitor.checked)}</bdi>`:''}</p></div>
+    <button type="button" class="secondary" id="refresh-controls">تحديث الاتصال</button>
+  </section>`;
+}
+function freshCheck(check){
+  const age=Date.now()-check?.receivedAt;
+  return age>=0&&age<MAX_CHECK_AGE;
+}
+
 function rememberChannel(device,check){
   if(!device)return;
-  state.controlReadiness[device.id]=check;
-  state.controlStatuses[device.id]=check.error?{error:check.error}:{
+  state.controlReadiness[device.id]={...check,receivedAt:Date.now()};
+  state.controlStatuses[device.id]=check.skipped?null:check.error?{error:check.error}:{
     statusCode:check.statusCode,checkedAt:check.checkedAt,connection:{online:check.online},
     error:check.statusAvailable===false?'STATUS_UNAVAILABLE':''
   };
@@ -311,18 +396,20 @@ function usableStatus(device){
 }
 function controlGuidance(device){
   if(!device.command_enabled)return 'أوامر هذا الجهاز غير مفعلة.';
-  if(deviceStatus(device)==='offline')return 'اللوحة غير متصلة. عند عودة الاتصال اضغط «فحص ربط الأمر».';
-  if(deviceStatus(device)!=='online')return 'تعذر تأكيد اتصال اللوحة. حدّث القراءات ثم افحص الربط.';
+  if(monitor&&!monitor.checked&&!monitor.error&&!freshCheck(state.controlReadiness[device.id]))return 'جارٍ التحقق من الاتصال…';
+  if(deviceStatus(device)==='offline')return 'اللوحة غير متصلة. سيُعاد فحص المفتاح تلقائيًا عند رجوعها.';
+  if(deviceStatus(device)!=='online')return 'جارٍ متابعة الاتصال. لن يُرسل أي أمر تلقائيًا.';
   if(!usableStatus(device)||state.controlReadiness[device.id]?.ready===false||state.controlReadiness[device.id]?.error)
     return 'الإرسال متوقف. أعد فحص ربط الأمر للتحقق من القناة والحالة.';
   return 'الزر يرسل أمرًا حقيقيًا إلى Xiaoma بعد تأكيدك.';
 }
-const canSend=(device,action)=>!sending&&usableStatus(device)&&(!state.controlReadiness[device.id]||state.controlReadiness[device.id].ready===true)&&Boolean(device.command_enabled)&&['owner','engineer','worker'].includes(myRole())&&deviceStatus(device)==='online'&&Array.isArray(device.capabilities)&&device.capabilities.includes(action);
+const canSend=(device,action)=>!sending&&!document.hidden&&usableStatus(device)&&freshCheck(state.controlReadiness[device.id])&&state.controlReadiness[device.id].ready===true&&Boolean(device.command_enabled)&&['owner','engineer','worker'].includes(myRole())&&deviceStatus(device)==='online'&&Array.isArray(device.capabilities)&&device.capabilities.includes(action);
 const commandLabel=action=>({open:'فتح',close:'غلق',collapse:'طي',stop:'إيقاف',expand:'فرد',percentage:'نسبة الفتح'})[action]||action;
 // A close capability is shared by switches and percentage devices, so it cannot classify either mode alone.
 const supportsControlMode=(device,mode)=>Array.isArray(device.capabilities)&&({switch:device.capabilities.includes('open'),shade:['collapse','stop','expand'].some(action=>device.capabilities.includes(action)),percentage:device.capabilities.includes('percentage')})[mode];
 const visibleControlDevices=()=>scoped(state.devices).filter(device=>supportsControlMode(device,state.controlMode));
 function controlStatusMarkup(device){
+  if(state.controlReadiness[device.id]?.skipped&&!state.controlStatuses[device.id]?.checkedAt)return '';
   const status=state.controlStatuses[device.id];
   if(!status)return '<p class="details">حالة Xiaoma لم تُفحص بعد.</p>';
   if(status.loading)return '<p class="details">جارٍ قراءة حالة الجهاز…</p>';
@@ -338,6 +425,7 @@ function commandOutcome(command){
 function readinessMarkup(device){
   const check=state.controlReadiness[device.id];
   if(!check)return '<p class="details">لم يُفحص تطابق بيانات الجهاز مع قائمة Xiaoma الحالية.</p>';
+  if(check.skipped)return '';
   if(check.loading)return '<p class="details">جارٍ فحص قائمة Xiaoma والاتصال والحالة…</p>';
   if(check.error)return `<p class="details">تعذر فحص الربط: ${escapeHtml(check.error)}</p>`;
   const actions=check.actions.map(item=>`${escapeHtml(commandLabel(item.action))}: ${item.action==='percentage'?'0–100%':item.controlCode??'غير موثق'}`).join(' · ');
@@ -363,7 +451,7 @@ function control(){
   const recentCommands=scoped(state.commands).slice(0,30);
   const commandRows=recentCommands.map(c=>`<tr><td>${escapeHtml(siteName(c.site_id))}</td><td>${escapeHtml(deviceName(c.device_id))}</td><td>${escapeHtml(commandLabel(c.action))}${c.value_json&&c.action==='percentage'?` · ${escapeHtml(JSON.parse(c.value_json))}%`:''}</td><td>${escapeHtml(c.initiated_by_email||'—')}</td><td>${badge(c.state)}<small class="command-hint">${commandOutcome(c)}</small></td><td>${date(c.created_at)}</td><td><button class="secondary" type="button" data-command-status="${c.id}">تحديث النتيجة</button></td></tr>`);
   const mobileCommandLog=recentCommands.length?recentCommands.map(c=>`<article class="command-log-card"><div class="row"><strong>${escapeHtml(deviceName(c.device_id))}</strong>${badge(c.state)}</div><p class="command-log-action">${escapeHtml(commandLabel(c.action))}${c.value_json&&c.action==='percentage'?` · ${escapeHtml(JSON.parse(c.value_json))}%`:''}</p><small class="command-hint">${commandOutcome(c)}</small><dl><div><dt>البيت</dt><dd>${escapeHtml(siteName(c.site_id))}</dd></div><div><dt>طلبه</dt><dd>${escapeHtml(c.initiated_by_email||'—')}</dd></div><div><dt>التوقيت</dt><dd>${date(c.created_at)}</dd></div></dl><button class="secondary" type="button" data-command-status="${c.id}">تحديث النتيجة</button></article>`).join(''):'<p class="empty">لا توجد بيانات متاحة بعد.</p>';
-  return page('التحكم بالأجهزة','الأوامر المتاحة مرتبطة بصلاحية حسابك والبيت والجهاز المحدد.',`<div class="notice warn">زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. افحص ربط الأمر بالقراءة فقط قبل الاستخدام. قبول Xiaoma للطلب لا يثبت حركة الجهاز.</div><div class="toolbar">${siteSelect()}</div><div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة تدعم نوع التحكم المحدد في هذا البيت.</p>'}</div>${panel('سجل الأوامر',`<div class="command-log-desktop">${table(['البيت','الجهاز','الأمر','طلبه','النتيجة','التوقيت','المراجعة'],commandRows)}</div><div class="command-log-mobile">${mobileCommandLog}</div>`)}`);
+  return page('التحكم بالأجهزة','الأوامر المتاحة مرتبطة بصلاحية حسابك والبيت والجهاز المحدد.',`<div class="notice warn">زراير الأجهزة المفعلة ممكن تشغل معدات حقيقية بعد التأكيد. افحص ربط الأمر بالقراءة فقط قبل الاستخدام. قبول Xiaoma للطلب لا يثبت حركة الجهاز.</div><div class="toolbar">${siteSelect()}</div>${monitorPanel(devices)}<div class="control-tabs" role="group" aria-label="نوع التحكم">${modeTabs}</div><div class="control-toolbar"><label class="device-picker"><input type="checkbox" id="select-all-devices" ${devices.length&&devices.every(d=>state.selectedDeviceIds.has(d.id))?'checked':''} ${devices.length?'':'disabled'}> تحديد الكل</label>${state.controlMode==='percentage'?`<label class="degree-input">نسبة الفتح <input id="opening-degree" type="number" min="0" max="100" step="1" value="${escapeHtml(state.openingDegree)}"> %</label>`:''}<div class="command-actions">${bulkButtons}</div></div><div class="command-grid">${cards||'<p class="details">لا توجد أجهزة تدعم نوع التحكم المحدد في هذا البيت.</p>'}</div>${panel('سجل الأوامر',`<div class="command-log-desktop">${table(['البيت','الجهاز','الأمر','طلبه','النتيجة','التوقيت','المراجعة'],commandRows)}</div><div class="command-log-mobile">${mobileCommandLog}</div>`)}`);
 }
 function alertsView(){
   const severityLabels={info:'معلومة',warning:'تحذير',critical:'حرج'};
@@ -390,7 +478,7 @@ function media(){return page('الكاميرات ونمو المحصول','ال�
 function integration(){return page('الربط والتشخيص','نقطة جمع الجهاز والبيت، ومعرفة حالة الاتصال والقدرات التي يسمح بها الموديل.',`<div class="notice warn">راجع جاهزية كل قناة في لوحة الإدارة. قبول الطلب لا يؤكد حركة الجهاز. يظل التظليل مقفولًا حتى تأكيد اتجاه الحركة.</div>${panel('الأجهزة المسجلة',table(['البيت','الاسم','النوع','معرف المورد','الاتصال','آخر اتصال'],state.devices.map(d=>`<tr><td>${escapeHtml(siteName(d.site_id))}</td><td>${escapeHtml(d.name)}</td><td>${escapeHtml(d.kind)}</td><td>${escapeHtml(d.vendor_device_id||'—')}</td><td>${badge(deviceStatus(d))}</td><td>${escapeHtml(state.liveSnapshot?.connections.find(item=>item.mac===d.vendor_mac)?.onlineTimeVendor||date(d.last_seen_at))}</td></tr>`)))}${panel('وحدات قيد التجهيز','<p class="details">قواعد التنبيه الأربع، سجل الأتمتة، شرائح الاتصال، محرر LED، وتصدير البيانات تحتاج توثيقًا إضافيًا أو تحققًا مع موديل الجهاز.</p>')}`)}
 function profile(){return page('حسابي','غيّر كلمة المرور الأولية بعد أول دخول، واحتفظ بها في مكان آمن.',panel('تغيير كلمة المرور',`<form id="password-form" class="form-grid"><label>كلمة المرور الحالية<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>كلمة المرور الجديدة<input name="newPassword" type="password" autocomplete="new-password" minlength="12" required></label><div class="actions"><button class="primary">تحديث كلمة المرور</button></div></form>`))}
 const views={admin:adminView,overview,sites:sitesView,monitoring,control,alerts:alertsView,history:historyView,users:usersView,equipment,media,integration,profile};
-function render(){if(!owner()&&!new Set(['overview','monitoring','control','alerts','history','profile']).has(state.view))state.view='overview';nav();$('#page-title').textContent=labels[state.view];$('#current-tab-title').textContent=labels[state.view];$('#content').innerHTML=views[state.view]();}
+function render(){if(!owner()&&!new Set(['overview','monitoring','control','alerts','history','profile']).has(state.view))state.view='overview';syncMonitor();nav();$('#page-title').textContent=labels[state.view];$('#current-tab-title').textContent=labels[state.view];$('#content').innerHTML=views[state.view]();}
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 async function submitForm(event){
   event.preventDefault();const form=event.target;
@@ -454,6 +542,7 @@ async function sendDeviceCommands(devices,action){
     ?`Send “${window.migFarmLanguage?.translate(description)??description}” to ${devices.length===1?`“${devices[0].name}”`:`${devices.length} devices` }?`
     :`إرسال «${description}» إلى ${devices.length===1?`«${devices[0].name}»`:`${devices.length} أجهزة`}؟`;
   if(!window.confirm(confirmation))return;
+  if(!devices.every(device=>canSend(device,action))){toast('انتهت صلاحية الفحص. حدّث الاتصال ثم أعد المحاولة.');return}
   const tenantId=state.tenantId,siteId=state.siteId;
   let accepted=0,failed=0,unconfigured=false,uncertain=false;
   sending=true;render();
@@ -487,6 +576,7 @@ document.addEventListener('change',async event=>{
 });
 document.addEventListener('click',async event=>{
   if(event.target.closest('#mobile-menu-toggle')){setMobileMenu(!$('.sidebar').classList.contains('mobile-open'));return}
+  if(event.target.closest('#refresh-controls')){await pollControls(monitor);return}
   if(event.target.closest('#check-apis')){await inspectVendorApis();return}
   if(event.target.closest('#diagnose-vendor')){await diagnoseVendor();return}
   if(event.target.closest('#refresh-vendor-readings')){await refreshVendorReadings();return}
@@ -551,5 +641,11 @@ document.addEventListener('click',async event=>{
     const device=state.devices.find(d=>d.id===command.dataset.command);if(device)await sendDeviceCommands([device],command.dataset.action);
   }
 });
+function resumeMonitor(){
+  if(state.me&&state.view==='control'){stopMonitor();render()}
+}
+document.addEventListener('visibilitychange',resumeMonitor);
+window.addEventListener('online',resumeMonitor);
+window.addEventListener('offline',resumeMonitor);
 boot();
 setInterval(()=>{if(state.me&&state.tenantId){void refreshVendorReadings();void refreshAlertState()}},5*60*1000);

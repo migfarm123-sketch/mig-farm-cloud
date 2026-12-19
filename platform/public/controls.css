@@ -26,4 +26,8 @@
 .vendor-control-log>small{margin-top:6px;line-height:1.5;color:#536c5d}
 .vendor-control-log ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;max-height:180px;overflow:auto}
 .vendor-control-log li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 0;border-top:1px solid #e3ece6;font-size:.76rem}
+.connection-watch{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:12px 0 18px;padding:14px 16px;background:#f6faf8;border:1px solid #d8e7e0;border-radius:12px;color:#23483c}
+.connection-watch strong{font-size:1rem}
+.connection-watch strong+bdi{display:inline-block;margin-inline-start:8px;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr}
+.connection-watch p.details{margin:4px 0 0;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.control-toolbar{align-items:flex-start}.command-actions{width:100%}.command-button{flex:1}}
