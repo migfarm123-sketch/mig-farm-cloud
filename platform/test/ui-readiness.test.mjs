@@ -17,7 +17,7 @@ function harness(){
       throw Error('unavailable');
     }
   };
-  const app=runInNewContext(ui.split('\nboot();')[0]+'\n;({state,views,render,inspectVendorApis,refreshVendorReadings,canSend,deviceStatus})',ctx);
+  const app=runInNewContext(ui.split('\nboot();')[0]+'\n;({state,views,render,inspectVendorApis,refreshVendorReadings,canSend,deviceStatus,rememberChannel})',ctx);
   const device={id:'d',name:'Fan <1>',site_id:'s',vendor_mac:'test-gateway',vendor_method:2,command_enabled:true,capabilities:['open','close']};
   Object.assign(app.state,{me:{platformOwner:true},tenants:[{id:'t',name:'Farm',role:'owner'}],tenantId:'t',view:'admin',
     sites:[{id:'s',name:'Demo'}],devices:[device],liveSnapshot:{connections:[{mac:device.vendor_mac,online:true}],readings:[]}});
@@ -38,6 +38,21 @@ test('admin audit renders bounded read-only results and cannot be invoked as cus
   assert.doesNotMatch(nodes['#content'].innerHTML,/check-apis/);
   await app.inspectVendorApis();
   assert.equal(calls.length,3);
+});
+test('read-only checks keep offline codes historical and recover on a new valid response',()=>{
+  const {app,device,nodes,calls}=harness();
+  app.state.view='control';
+  const check={statusCode:6,actions:[],commandEnabled:true,vendorMatches:true};
+  app.rememberChannel(device,{...check,online:false,ready:false});
+  app.render();
+  assert.equal(app.canSend(device,'open'),false);
+  assert.match(nodes['#content'].innerHTML,/اللوحة غير متصلة/);
+  assert.doesNotMatch(nodes['#content'].innerHTML,/لم تُفحص بعد|الزر يرسل أمرًا حقيقيًا/);
+  app.rememberChannel(device,{...check,online:true,ready:true});
+  assert.equal(app.canSend(device,'open'),true);
+  app.rememberChannel(device,{...check,statusCode:0,online:true,ready:false});
+  assert.equal(app.canSend(device,'open'),false);
+  assert.equal(calls.length,0);
 });
 test('failed refresh discards a formerly online connection and blocks actions',async()=>{
   const {app,device}=harness();

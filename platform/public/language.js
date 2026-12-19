@@ -2,6 +2,11 @@
 // Device, farm and user records are never modified by switching languages.
 (() => {
   const copy = {
+    'آخر كود من المورد':'Last vendor code',
+    'لا يمكن تأكيد الحالة الفعلية أثناء انقطاع الاتصال.':'The actual state cannot be verified while the controller is offline.',
+    'اللوحة غير متصلة. عند عودة الاتصال اضغط «فحص ربط الأمر».':'Controller offline. Check the command mapping again after reconnection.',
+    'تعذر تأكيد اتصال اللوحة. حدّث القراءات ثم افحص الربط.':'Controller connection unknown. Refresh readings and check the command mapping.',
+    'الإرسال متوقف. أعد فحص ربط الأمر للتحقق من القناة والحالة.':'Sending is blocked. Check the command mapping and status again.',
     'فحص قنوات التحكم والمعدات':'Check control channels and equipment',
     'جارٍ فحص الربط…':'Checking connections…',
     'جاهزية الربط':'Integration readiness',
@@ -379,7 +384,7 @@
     'الطلب قيد الإرسال':'Request is being sent','قبل Xiaoma الطلب؛ تنفيذ الجهاز غير مؤكد':'Xiaoma accepted the request; device execution is unconfirmed',
     'أكد المورد تنفيذ الجهاز':'Vendor confirmed device execution','رفض المورد الطلب أو فشل قبل الإرسال':'Vendor rejected the request or it failed before sending',
     'انتهت مهلة التأكيد؛ نتيجة الجهاز غير معروفة':'Confirmation timed out; device outcome is unknown',
-    'انتهت المهلة؛ نتيجة الجهاز غير معروفة':'Timed out; device outcome is unknown','الحالة غير معروفة':'Status unknown',
+    'انتهت مهلة التحقق قبل إرسال الأمر':'The verification deadline elapsed before dispatch','الحالة غير معروفة':'Status unknown',
     'سجل الأوامر':'Command log','طلبه':'Requested by','المراجعة':'Review','تحديث النتيجة':'Refresh result',
     'سجل Xiaoma':'Xiaoma log','سجل Xiaoma لهذا الجهاز':'Xiaoma log for this device',
     'جارٍ قراءة سجل Xiaoma…':'Loading Xiaoma log…','تعذر قراءة سجل Xiaoma:':'Could not load Xiaoma log:',
