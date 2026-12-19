@@ -59,7 +59,7 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
       let vendorReads=0;
       const readOnly={
         async listDevices(){return [{mac:'deviceA'},{mac:'other-site-mac'}]},
-        async fetchReadings({vendorDeviceId}){vendorReads++;return [{mac:vendorDeviceId,value:24,dataClass:'temperature'}]},
+        async fetchReadings({vendorDeviceId}){vendorReads++;return [1,2].map(address=>({mac:vendorDeviceId,address,value:24,dataClass:'temperature'}))},
         async getOnlineStatus({mac}){return {mac,online:true}}
       };
       const connected=createApp({db,provider:readOnly,now:()=>current,secureCookies:false});
@@ -68,8 +68,16 @@ test('tenant and site scopes, roles, command lifecycle, support expiry',async t=
         assert.equal((await request(connectedBase,'/api/admin/vendor/devices',{cookie:owner})).data.devices.length,2);
         assert.equal((await request(connectedBase,'/api/admin/vendor/devices',{cookie:viewer})).status,403);
         const allowed=await request(connectedBase,`/api/tenants/${ids.tenantA}/devices/${ids.deviceA}/live`,{cookie:viewer});
-        assert.equal(allowed.status,200);
-        assert.equal(allowed.data.readings[0].mac,'deviceA');
+        assert.equal(allowed.status,409);
+        assert.equal(allowed.data.error,'SENSOR_NOT_LINKED');
+        assert.equal(vendorReads,0);
+        const sensorId=uid();
+        insert(db,'devices',{id:sensorId,tenant_id:ids.tenantA,site_id:ids.siteA1,name:'Temp',kind:'sensor',
+          vendor_mac:'gatewayA',vendor_address:1,vendor_data_class:'temperature',created_at:at});
+        const sensor=await request(connectedBase,`/api/tenants/${ids.tenantA}/devices/${sensorId}/live`,{cookie:viewer});
+        assert.equal(sensor.status,200);
+        assert.equal(sensor.data.readings[0].mac,'gatewayA');
+        assert.equal(sensor.data.readings.length,1);
         assert.equal((await request(connectedBase,`/api/tenants/${ids.tenantA}/devices/${deviceC}/live`,{cookie:viewer})).status,404);
         assert.equal((await request(connectedBase,`/api/tenants/${ids.tenantB}/devices/${ids.deviceB}/live`,{cookie:viewer})).status,404);
         assert.equal(vendorReads,1);

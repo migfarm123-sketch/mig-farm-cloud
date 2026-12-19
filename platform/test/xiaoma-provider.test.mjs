@@ -106,10 +106,10 @@ test('command dispatch needs both the server switch and an exact device allowlis
     calls.push({path,body:JSON.parse(options.body)});
     const data=path==='/v6/access_token/get'?{token:'test-token'}
       :path==='/v6/device_chunk/all'?[{mac:'010203040506071',address:1,class_num:'B000022',method:2}]
-      :path==='/v6/device_chunk/online'?{is_online:1}:{};
+      :path==='/v6/device_chunk/online'?{is_online:1}:path==='/v6/device_chunk/status'?{status:6}:{};
     return {ok:true,json:async()=>({error_code:0,data})};
   };
-  const command={vendorDeviceId:'010203040506071:1:B000022',mac:'010203040506071',address:1,
+  const command={expiresAt:new Date(Date.now()+30000).toISOString(),vendorDeviceId:'010203040506071:1:B000022',mac:'010203040506071',address:1,
     classNum:'B000022',deviceClassId:1006,method:2,action:'open'};
   const locked=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl,allowCommands:true});
   await assert.rejects(locked.sendCommand(command),ProviderUnavailable);
@@ -117,9 +117,9 @@ test('command dispatch needs both the server switch and an exact device allowlis
   const allowed=createXiaomaProvider({appId:'test-app',appKey:'test-key',fetchImpl,allowCommands:true,allowedDeviceIds:[command.vendorDeviceId]});
   const result=await allowed.sendCommand(command);
   assert.deepEqual(result,{accepted:true,confirmed:false,providerCommandId:null});
-  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/all','/v6/device_chunk/online','/v6/device_chunk/unified_control']);
-  assert.equal(calls[3].body.control,5);
-  assert.equal(calls[3].body.device_class_id,1006);
+  assert.deepEqual(calls.map(call=>call.path),['/v6/access_token/get','/v6/device_chunk/all','/v6/device_chunk/online','/v6/device_chunk/status','/v6/device_chunk/unified_control']);
+  assert.equal(calls[4].body.control,5);
+  assert.equal(calls[4].body.device_class_id,1006);
   assert.equal(allowed.isCommandAllowed('010203040506071:9:B000023',3),false);
 });
 

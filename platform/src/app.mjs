@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { uid, newToken, tokenHash, verifyPassword, hashPassword, parseCookies } from './security.mjs';
 import { ProviderUnavailable, unconfiguredProvider } from './provider.mjs';
-import { XiaomaApiError, buildXiaomaControlPayload, matchesXiaomaControlIdentity } from './xiaoma-provider.mjs';
+import { XiaomaApiError, buildXiaomaControlPayload, matchesControlChannel, usableControlStatus } from './xiaoma-provider.mjs';
 import { vendorDeviceSpecs } from './xiaoma-device-map.mjs';
 
 const roles = new Set(['owner','engineer','worker','viewer','support']);
@@ -147,6 +147,11 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
 
       if (path.startsWith('/api/admin/')) {
         if (!platformOwner) return error(res,403,'FORBIDDEN');
+        if (req.method==='GET'&&path==='/api/admin/vendor/equipment-check') {
+          if (!provider.inspectEquipment) return error(res,503,'PROVIDER_NOT_CONFIGURED');
+          const checks=await provider.inspectEquipment();
+          return json(res,200,{checks,checkedAt:iso(now())});
+        }
         if (req.method==='GET'&&path==='/api/admin/vendor/devices') {
           try { return json(res,200,{devices:await provider.listDevices()}); }
           catch (cause) {
@@ -289,7 +294,7 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       if (req.method==='GET'&&resource==='devices') {
         const ids=selectedSiteIds(url,siteIds);if (!ids) return error(res,404,'NOT_FOUND');
         return json(res,200,{devices:(await permittedRows(db,'devices',tenantId,ids,'created_at')).map(d=>({
-          ...d,capabilities:JSON.parse(d.capabilities),command_enabled:Boolean(d.vendor_mac&&provider.isCommandAllowed?.(d.vendor_device_id,d.vendor_method))
+          ...d,capabilities:JSON.parse(d.capabilities),command_enabled:Boolean(controlRoles.has(membership.role)&&d.vendor_mac&&!d.vendor_data_class&&provider.isCommandAllowed?.(d.vendor_device_id,d.vendor_method))
         }))});
       }
       if (req.method==='GET'&&resource==='readings') {
@@ -331,20 +336,15 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         const deviceId=resource.split('/')[1];
         const device=await db.prepare('SELECT id,site_id,vendor_device_id,vendor_mac,vendor_address,vendor_data_class,vendor_unit FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
-        const mac=device.vendor_mac||device.vendor_device_id;
-        if (!mac) return error(res,409,'DEVICE_NOT_LINKED');
+        const mac=device.vendor_mac;
+        if (!mac||!device.vendor_data_class||device.vendor_address===null) return error(res,409,'SENSOR_NOT_LINKED');
         try {
           const [readings,connection]=await Promise.all([
             provider.fetchReadings({vendorDeviceId:mac}),
             provider.getOnlineStatus({mac})
           ]);
-          let selected=device.vendor_mac
-            ? readings.filter(row=>device.vendor_data_class&&Number(row.address)===device.vendor_address&&row.dataClass===device.vendor_data_class)
-            : readings;
-          if (device.vendor_mac) {
-            selected.sort((a,b)=>String(b.measuredAtVendor||'').localeCompare(String(a.measuredAtVendor||'')));
-            selected=selected.slice(0,1);
-          }
+          const selected=readings.filter(row=>row.mac===mac&&Number(row.address)===device.vendor_address&&row.dataClass===device.vendor_data_class)
+            .sort((a,b)=>String(b.measuredAtVendor||'').localeCompare(String(a.measuredAtVendor||''))).slice(0,1);
           return json(res,200,{deviceId,readings:selected.map(row=>({...row,unit:device.vendor_unit||''})),connection});
         } catch (cause) {
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
@@ -393,14 +393,14 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         if (!device.vendor_mac||device.vendor_address===null||device.vendor_class_id===null||device.vendor_data_class) return error(res,409,'CONTROL_NOT_LINKED');
         try {
           const catalogue=await provider.listDevices();
-          const vendorMatches=catalogue.some(row=>matchesXiaomaControlIdentity(device,row));
+          const vendorMatches=matchesControlChannel(device,catalogue);
           const [onlineResult,statusResult]=await Promise.allSettled([
             provider.getOnlineStatus({mac:device.vendor_mac}),
             provider.getControlStatus({mac:device.vendor_mac,address:device.vendor_address,deviceClassId:device.vendor_class_id})
           ]);
           const connection=onlineResult.status==='fulfilled'?onlineResult.value:null;
           const statusCode=statusResult.status==='fulfilled'?statusResult.value.statusCode:null;
-          const commandEnabled=Boolean(provider.isCommandAllowed?.(device.vendor_device_id,device.vendor_method));
+          const commandEnabled=Boolean(controlRoles.has(membership.role)&&provider.isCommandAllowed?.(device.vendor_device_id,device.vendor_method));
           const actions=JSON.parse(device.capabilities).map(action=>{
             try {
               const payload=buildXiaomaControlPayload({mac:device.vendor_mac,address:device.vendor_address,
@@ -411,7 +411,9 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           });
           return json(res,200,{deviceId,checkedAt:iso(now()),vendorMatches,commandEnabled,
             online:connection?.online??null,onlineTimeVendor:connection?.onlineTimeVendor??null,
-            statusCode,actions,ready:vendorMatches&&commandEnabled&&connection?.online===true});
+            statusCode,actions,statusAvailable:statusResult.status==='fulfilled',
+            ready:vendorMatches&&commandEnabled&&connection?.online===true&&usableControlStatus(device.vendor_method,statusCode)
+              &&actions.some(item=>item.controlCode!==null||(device.vendor_method===1&&item.action==='percentage'))});
         } catch (cause) {
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
           if (cause instanceof XiaomaApiError) return error(res,502,cause.code);
@@ -480,8 +482,6 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         if (!controlRoles.has(membership.role)) return error(res,403,'FORBIDDEN');
         const key=clean(req.headers['idempotency-key']);
         if (!key||key.length>128) return error(res,400,'IDEMPOTENCY_KEY_REQUIRED');
-        const prior=await db.prepare('SELECT * FROM commands WHERE tenant_id=? AND idempotency_key=?').get(tenantId,key);
-        if (prior) return json(res,200,{command:prior,replayed:true});
         const body=await bodyJson(req),deviceId=clean(body.deviceId),action=clean(body.action);
         const device=await db.prepare('SELECT * FROM devices WHERE tenant_id=? AND id=?').get(tenantId,deviceId);
         if (!device||!siteIds.includes(device.site_id)) return error(res,404,'NOT_FOUND');
@@ -492,8 +492,15 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         const valueJson=body.value===undefined?null:JSON.stringify(body.value);
         if (valueJson?.length>2048) return error(res,400,'VALUE_TOO_LARGE');
         const timestamp=now(),expiresAt=iso(timestamp+30000),id=uid();
-        await db.prepare('INSERT INTO commands (id,tenant_id,site_id,device_id,initiated_by,action,value_json,idempotency_key,provider_command_id,state,created_at,expires_at,confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        // Claim the key before dispatch, including concurrent requests on separate connections.
+        const claim=await db.prepare('INSERT INTO commands (id,tenant_id,site_id,device_id,initiated_by,action,value_json,idempotency_key,provider_command_id,state,created_at,expires_at,confirmed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id,idempotency_key) DO NOTHING')
           .run(id,tenantId,device.site_id,device.id,user.id,action,valueJson,key,null,'submitting',iso(timestamp),expiresAt,null);
+        if (!claim.changes) {
+          const prior=await db.prepare('SELECT * FROM commands WHERE tenant_id=? AND idempotency_key=? AND initiated_by=? AND site_id=? AND device_id=?')
+            .get(tenantId,key,user.id,device.site_id,device.id);
+          if (!prior||prior.action!==action||prior.value_json!==valueJson) return error(res,409,'IDEMPOTENCY_CONFLICT');
+          return json(res,200,{command:prior,replayed:true});
+        }
         await audit(db,tenantId,user.id,'command.submit','device',device.id,{commandId:id,action},timestamp);
         let result;
         try { result=await provider.sendCommand({
@@ -505,13 +512,13 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
           const knownFailure=cause instanceof ProviderUnavailable||(cause instanceof XiaomaApiError&&[
             'PRECHECK_UNAVAILABLE','DEVICE_OFFLINE','UNSUPPORTED_ACTION','INVALID_DEVICE_IDENTITY',
             'INVALID_MAC','INVALID_ADDRESS','INVALID_METHOD','INVALID_DEVICE_CLASS_ID','INVALID_PERCENTAGE',
-            'VENDOR_DEVICE_MISMATCH','VENDOR_REJECTED'
+            'VENDOR_DEVICE_MISMATCH','VENDOR_REJECTED','COMMAND_EXPIRED','UNKNOWN_DEVICE_STATUS'
           ].includes(cause.code));
-          const state=knownFailure?'failed':'unconfirmed';
+          const state=cause instanceof XiaomaApiError&&cause.code==='COMMAND_EXPIRED'?'expired':knownFailure?'failed':'unconfirmed';
           await db.prepare('UPDATE commands SET state=? WHERE tenant_id=? AND id=?').run(state,tenantId,id);
           await audit(db,tenantId,user.id,'command.result','command',id,{state,error:cause instanceof XiaomaApiError?cause.code:'PROVIDER_UNAVAILABLE'},now());
           if (cause instanceof ProviderUnavailable) return error(res,503,'PROVIDER_NOT_CONFIGURED');
-          if (cause instanceof XiaomaApiError&&cause.code==='DEVICE_OFFLINE') return error(res,409,'DEVICE_OFFLINE');
+          if (cause instanceof XiaomaApiError&&['DEVICE_OFFLINE','UNKNOWN_DEVICE_STATUS','COMMAND_EXPIRED'].includes(cause.code)) return error(res,409,cause.code);
           if (cause instanceof XiaomaApiError&&cause.code==='VENDOR_DEVICE_MISMATCH') return error(res,409,'VENDOR_DEVICE_MISMATCH');
           if (cause instanceof XiaomaApiError&&cause.code==='PRECHECK_UNAVAILABLE') return error(res,502,'PRECHECK_UNAVAILABLE');
           if (cause instanceof XiaomaApiError&&cause.code==='UNSUPPORTED_ACTION') return error(res,400,'UNSUPPORTED_ACTION');
