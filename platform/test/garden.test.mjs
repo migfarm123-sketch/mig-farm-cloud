@@ -62,3 +62,41 @@ test('model, install manifest and network-only worker ship with the app',()=>{
   assert.match(worker,/r.method!=='GET'/);
   assert.doesNotMatch(worker,/caches\.|indexedDB|syncManager/);
 });
+
+function appleClient(ua,options={}){
+  const events={},controls=[],dialogs=[];
+  function stub(){
+    const elements={};
+    return {dataset:{},setAttribute(){},addEventListener(k,fn){this[k]=fn},
+      querySelector(name){return elements[name]??=stub()},
+      showModal(){this.open=true},remove(){this.removed=true}};
+  }
+  const brand={querySelector:()=>controls[0],append:b=>controls.push(b)};
+  const ctx={window:{addEventListener(k,fn){events[k]=fn},matchMedia:()=>({matches:!!options.installed}),migFarmLanguage:{current:'ar'}},
+    document:{documentElement:{dataset:{}},body:{append:d=>dialogs.push(d)},querySelector:()=>brand,getElementById:()=>null,
+      createElement:stub,addEventListener(){}},navigator:{userAgent:ua,...options}};
+  runInNewContext(load('garden.js'),ctx);
+  events.DOMContentLoaded();
+  return {controls,events,ctx,dialogs};
+}
+test('iPhone guide works before sign-in without a native prompt and supports both languages',()=>{
+  const {controls,ctx,dialogs,events}=appleClient('Mozilla/5.0 (iPhone) AppleWebKit');
+  assert.match(controls[0].innerHTML,/تثبيت التطبيق على الآيفون/);
+  controls[0].click();
+  assert.ok(dialogs[0].open);
+  assert.match(dialogs[0].innerHTML,/تعديل الإجراءات/);
+  ctx.window.migFarmLanguage.current='en';
+  events['migfarm:languagechange']();
+  assert.equal(controls.length,1);
+  assert.match(controls[0].innerHTML,/Install on iPhone/);
+  controls[0].click();
+  assert.match(dialogs[1].innerHTML,/Add to Home Screen/);
+  assert.match(dialogs[1].innerHTML,/Edit Actions/);
+});
+test('Apple install assistance skips installed apps, Android and non-touch Mac browsers',()=>{
+  assert.equal(appleClient('iPhone',{standalone:true}).controls.length,0);
+  assert.equal(appleClient('iPhone',{installed:true}).controls.length,0);
+  assert.equal(appleClient('Android').controls.length,0);
+  assert.equal(appleClient('Macintosh',{platform:'MacIntel',maxTouchPoints:0}).controls.length,0);
+  assert.equal(appleClient('Macintosh',{platform:'MacIntel',maxTouchPoints:5}).controls.length,1);
+});

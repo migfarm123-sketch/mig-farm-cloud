@@ -4,6 +4,7 @@ window.garden=(()=>{
   const t=(ar,eng)=>en()?eng:ar;
   const esc=x=>escapeHtml(x);
   const paths={
+    share:'<path d="M12 2v13M7 7l5-5 5 5M6 10H4v11h16V10h-2"/>',
     sun:'<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
     moon:'<path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/>',
     leaf:'<path d="M4 20C6 11 14 10 17 7M5 16C2 3 14 6 21 3c0 12-5 19-16 13Z"/>',
@@ -307,12 +308,71 @@ window.garden=(()=>{
     reset();$('#garden-tools').innerHTML='';$('#garden-dock').hidden=true;
     $('#app-screen').classList.remove('customer');
   }
+  // Safari on iOS uses the system Share menu rather than beforeinstallprompt.
+  const appleTablet=/iPad/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
+  const appleDevice=appleTablet||/iPhone|iPod/.test(navigator.userAgent);
+  const showAppleInstall=()=>appleDevice&&!navigator.standalone&&!window.matchMedia?.('(display-mode: standalone)').matches;
+  function installLabel(){
+    return appleTablet?t('تثبيت التطبيق على الآيباد','Install on iPad'):t('تثبيت التطبيق على الآيفون','Install on iPhone');
+  }
+  function appleInstallButton(root){
+    if(!appleDevice||!root)return;
+    let button=root.querySelector('[data-apple-install]');
+    if(!showAppleInstall()){button?.remove();return}
+    if(!button){
+      button=document.createElement('button');
+      button.type='button';button.dataset.appleInstall='';
+      button.setAttribute('aria-haspopup','dialog');
+      button.addEventListener('click',appleInstallGuide);
+      if(root.id==='content')root.prepend(button);else root.append(button);
+    }
+    button.innerHTML=icon('share')+'<span>'+installLabel()+'</span>';
+  }
+  function appleInstallGuide(){
+    if(!showAppleInstall()||document.getElementById('apple-guide'))return;
+    const guide=document.createElement('dialog');
+    guide.id='apple-guide';guide.className='g-dialog';
+    guide.setAttribute('aria-labelledby','apple-title');
+    guide.innerHTML=`<header><h2 id="apple-title">${installLabel()}</h2>
+      <button type="button" class="g-tool" aria-label="${t('إغلاق','Close')}">${icon('close')}</button></header>
+      <ol>
+        <li>${t('افتح رابط المنصة في سفاري. لو فاتحه من واتساب أو تطبيق تاني، انسخ الرابط وافتحه في سفاري.','Open the site in Safari. If you’re in WhatsApp or another app, copy the link and paste it into Safari.')}</li>
+        <li>${t('اضغط على','Tap')} <strong>${icon('share')} ${t('مشاركة','Share')}</strong> ${t('في شريط سفاري أو من قائمة الصفحة.','in the Safari toolbar or page menu.')}</li>
+        <li>${t('انزل في القائمة واختار','Scroll down and choose')} <strong>${t('إضافة إلى الشاشة الرئيسية','Add to Home Screen')}</strong>.</li>
+        <li>${t('فعّل «فتح كتطبيق ويب» لو ظهر، واضغط «إضافة».','Turn on “Open as Web App” if shown, then tap “Add”.')}</li>
+      </ol>
+      <p>${t('الاختيار مش ظاهر؟ من آخر قائمة المشاركة افتح «تعديل الإجراءات»، واضغط + جنب «إضافة إلى الشاشة الرئيسية».','Option missing? At the bottom of the Share menu, tap “Edit Actions” and select + next to “Add to Home Screen”.')}</p>
+      <button class="primary" type="button" data-copy-home>${t('نسخ رابط المنصة','Copy site link')}</button>
+      <div role="status"></div>`;
+    const close=()=>{if(guide.open)guide.close();guide.remove()};
+    guide.querySelector('.g-tool').addEventListener('click',close);
+    guide.addEventListener('close',()=>guide.remove());
+    guide.querySelector('[data-copy-home]').addEventListener('click',async()=>{
+      const home=location.origin+'/',result=guide.querySelector('[role=status]');
+      try{
+        await navigator.clipboard.writeText(home);
+        result.textContent=t('تم النسخ. الصق الرابط في سفاري.','Copied. Paste the link into Safari.');
+      }catch{
+        result.textContent=t('اضغط مطولًا لنسخ الرابط','Press and hold to copy the link');
+        const link=document.createElement('bdi');link.dir='ltr';link.textContent=home;result.append(link);
+      }
+    });
+    document.body.append(guide);
+    if(typeof guide.showModal==='function')guide.showModal();else guide.setAttribute('open','');
+  }
+  const syncAppleInstall=()=>{
+    if(appleDevice)appleInstallButton(document.querySelector('.login-brand'));
+  };
+  window.addEventListener('DOMContentLoaded',syncAppleInstall);
+  window.addEventListener('migfarm:languagechange',syncAppleInstall);
+  window.addEventListener('pageshow',syncAppleInstall);
   function sync(focusKey){
     const customer=!owner();
+    if(appleDevice&&['overview','admin','profile'].includes(state.view))appleInstallButton($('#content'));
     $('#app-screen').classList.toggle('customer',customer);
     const holder=$('#garden-tools'),dock=$('#garden-dock');
     holder.innerHTML=iconButton(dark()?'sun':'moon','theme',dark()?t('الوضع النهاري','Light theme'):t('الوضع الليلي','Dark theme'))+
-      (installPrompt?iconButton('download','install',t('تثبيت التطبيق','Install app')):'')+
+      (!appleDevice&&installPrompt?iconButton('download','install',t('تثبيت التطبيق','Install app')):'')+
       `<button type="button" data-view="alerts" class="g-tool g-bell" aria-label="${t('التنبيهات','Alerts')}">${icon('alerts')}${notices().length?`<b>${notices().length}</b>`:''}</button>`;
     dock.hidden=false;
     if(!customer){

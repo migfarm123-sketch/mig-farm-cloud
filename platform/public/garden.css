@@ -247,3 +247,28 @@
   .g-metrics .g-metric{padding:10px}
 }
 @media(prefers-reduced-motion:reduce){.garden *{animation:none!important;transition:none!important}}
+
+/* Home screen instructions for Safari and in-app browsers on Apple devices. */
+.login-brand [data-apple-install],#content [data-apple-install]{
+  display:flex;align-items:center;justify-content:center;gap:9px;margin:12px auto 0;
+  max-width:100%;min-height:44px;padding:8px 16px;border-radius:13px;
+  font:inherit;font-size:.9rem;font-weight:700;line-height:1.6;cursor:pointer;
+  background:var(--surface);color:var(--green);border:1px solid var(--line);box-shadow:0 3px 9px #12352209
+}
+.login-brand [data-apple-install]{color:white;background:#096b51;border-color:#096b51}
+#apple-guide{overflow:auto;box-sizing:border-box;max-height:88vh;max-height:88dvh;font-size:.94rem}
+#apple-guide[open]{margin:auto}
+#apple-guide header{justify-content:space-between}
+#apple-guide h2{margin:0;line-height:1.5;color:var(--ink);font-size:1.12rem}
+#apple-guide ol{padding:0;margin:18px 0;counter-reset:step;list-style:none}
+#apple-guide li{position:relative;counter-increment:step;padding-inline-start:40px;line-height:1.8;min-height:29px;margin:12px 0}
+#apple-guide li::before{position:absolute;inset-inline-start:0;top:0;content:counter(step);font-weight:700;background:var(--tint);color:var(--green);width:29px;height:29px;border-radius:50%;text-align:center;line-height:29px}
+#apple-guide strong{color:var(--green)}
+#apple-guide p{margin:0;padding:10px 13px;background:var(--soft);color:var(--ink);border-radius:13px;font-size:.85rem}
+#apple-guide [role=status]:not(:empty){margin-top:10px;text-align:center;font-size:.84rem;color:var(--green)}
+#apple-guide bdi{display:block;-webkit-user-select:all;user-select:all}
+@media(max-width:680px){
+  #apple-guide[open]{margin:auto auto 0}
+  .login-wrap:has([data-apple-install]){padding:18px 10px;gap:12px}
+  .login-brand:has([data-apple-install]) .login-brand-logo{width:165px;height:87px}
+}
