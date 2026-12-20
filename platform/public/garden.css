@@ -82,6 +82,10 @@
 .g-world .pos-2{bottom:6%;left:-3%}.g-world .pos-3{bottom:6%;right:-3%}
 .g-scene.expanded{position:fixed;inset:2vh 2vw;z-index:110;box-shadow:0 0 0 100vmax #09271fba;min-height:0}
 .g-expanded{overflow:hidden}
+.g-pin.verified{outline:2px solid #aafa82;outline-offset:2px}
+.g-device.running .g-fan,.g-pin.verified .g-fan{animation-duration:1.9s}
+.g-dialog{max-height:88dvh;overscroll-behavior:contain}
+.g-expanded #garden-dock{visibility:hidden}
 .g-reference{inset:0;background:linear-gradient(180deg,#001f1b88,transparent 40%,#04241aa6),url('/greenhouse.jpg') center/cover}
 .g-reference span{position:absolute;bottom:20px;inset-inline:0;color:#fff;text-align:center;font-weight:600}
 .g-scene.show-photo header h3,.g-scene.show-photo header .g-sites{color:#fff}

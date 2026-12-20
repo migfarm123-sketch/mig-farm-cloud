@@ -8,8 +8,9 @@ window.mountGreenhouse=function(root,config){
   const tilt=.405,rise=Math.sqrt(1-tilt*tilt);
   const fans=devices.filter(d=>d.type==='fan').sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
   const pad=devices.find(d=>d.type==='pad'),pump=devices.find(d=>d.type==='pump'),shade=devices.find(d=>d.type==='shade');
+  const running=f=>f?.on===true&&f.validUntil>Date.now();
   const moving=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches&&
-    (fans.some(f=>f.on)||pump?.on||pad?.on||[1,2].includes(shade?.motion));
+    (fans.some(running)||pump?.on||pad?.on||[1,2].includes(shade?.motion));
   const depth=([x,z])=>co*z-si*x;
   const p=([x,z,y=0])=>[w/2+u*(x*co+z*si),h/2+u*(tilt*depth([x,z])-rise*(y-1.53))];
   function path(points,fill,stroke,width=.025){
@@ -133,8 +134,8 @@ window.mountGreenhouse=function(root,config){
       const point=(r,v)=>[x-.14,z+r*Math.cos(v),y+r*Math.sin(v)];
       path(Array.from({length:32},(_,j)=>point(.62,j*Math.PI/16)),'#254d54','#88a9a8',.064);
       for(let j=0;j<5;j++){
-        const v=j*1.25664+(d?.on?time/245:0);
-        path([point(.095,v),point(.52,v+.16),point(.55,v+.62),point(.38,v+.73),point(.11,v+.45)],'#b4d6cf');
+        const v=j*1.25664+(running(d)?time/305:0);
+        path([point(.095,v),point(.52,v+.16),point(.55,v+.62),point(.38,v+.73),point(.11,v+.45)],running(d)?'#c7ff98':'#b4d6cf');
       }
       path(Array.from({length:18},(_,j)=>point(.148,j*Math.PI/9)),'#f1fcf8');
     }
@@ -163,6 +164,7 @@ window.mountGreenhouse=function(root,config){
     el.type='button';el.className='g-pin'+(d.on?' running':'');el.dataset.detail=d.id;el.dataset.gardenKey='pin'+d.id;
     el.title=d.name+' · '+d.text;el.setAttribute('aria-label',el.title);
     el.innerHTML=icon(d.type);
+    if(d.type==='fan'&&running(d))el.classList.add('verified');
     root.querySelector('.g-pins').append(el);
     pins.push([el,pos]);
   }
@@ -171,7 +173,7 @@ window.mountGreenhouse=function(root,config){
   let last=0;
   function animate(time){
     if(!live||document.hidden)return;
-    if(!last||time-last>67){draw(time);last=time}
+    if(!last||time-last>33){draw(time);last=time}
     if(moving())frame=requestAnimationFrame(animate);
   }
   function resize(){

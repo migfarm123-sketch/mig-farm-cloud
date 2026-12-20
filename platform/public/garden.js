@@ -50,7 +50,13 @@ window.garden=(()=>{
     if(/pad|cool|تبريد/i.test(d.name))return 'pad';
     return d.kind==='shade'||/shade|تظليل/i.test(d.name)?'shade':'power';
   };
-  const getReading=d=>state.liveSnapshot?.readings.find(x=>x.device_id===d.id&&x.site_id===d.site_id&&x.value!=null&&String(x.value).trim()!==''&&Number.isFinite(Number(x.value)));
+  function getReading(d){
+    const snapshot=state.liveSnapshot?.readings.find(x=>x.device_id===d.id&&x.site_id===d.site_id&&x.value!=null&&String(x.value).trim()!==''&&Number.isFinite(Number(x.value)));
+    const latest=window.fieldWatch?.here()?.samples.find(x=>x.id===d.id);
+    if(latest?.value!=null&&(!snapshot||Date.parse(latest.measured)>=Date.parse(snapshot.measured_at_vendor)))
+      return {value:latest.value,unit:latest.unit,measured_at_vendor:latest.measured,online:latest.usable,serverFresh:latest.fresh};
+    return snapshot;
+  }
   const currentDevices=()=>scoped(state.devices);
   const sensors=()=>currentDevices().filter(d=>d.vendor_data_class);
   const controls=()=>currentDevices().filter(d=>!d.vendor_data_class);
@@ -59,11 +65,18 @@ window.garden=(()=>{
   const name=()=>state.tenants.find(x=>x.id===state.tenantId)?.name||'';
   const modes=['overview','control','history','alerts','profile'];
   let photo=false,expanded=false,rotation=.55,dispose,installPrompt,activeDialog=null,previousFocus;
+  let channelExpiry;
   let charts=new Map(),scopeVersion=0,refreshing=false;
   const profileKey=()=>['mig-limits',state.me.id||state.me.email,state.tenantId,state.siteId].join('.');
-  function limits(){try{return JSON.parse(readLocal(profileKey()))||{}}catch{return {}}}
+  function limits(){
+    const saved=window.fieldWatch?.here()?.rules;
+    if(saved&&Object.keys(saved).length)return saved;
+    try{return JSON.parse(readLocal(profileKey()))||{}}catch{return {}}
+  }
   function channel(d){
-    const c=state.controlReadiness[d.id];
+    const c=state.controlReadiness[d.id],report=window.fieldWatch?.here();
+    if(navigator.onLine===false)return {text:t('غير مؤكد','Unverified')};
+    if(report?.links?.[d.id]===false)return {text:t('غير متصل','Offline'),offline:true};
     if(!freshCheck(c)||c.online==null)return {text:t('غير معروف','Unknown')};
     if(!c.online)return {text:t('غير متصل','Offline'),offline:true};
     if(!c.vendorMatches||!c.statusAvailable||c.error||deviceStatus(d)!=='online')return {text:t('غير مؤكد','Unverified')};
@@ -77,9 +90,12 @@ window.garden=(()=>{
     return {text:t('متصل','Online')};
   }
   function connection(){
+    if(navigator.onLine===false)return ['unknown',t('تعذر التحقق','Check failed')];
+    const report=window.fieldWatch?.here();
+    if(report?.offline&&report.links&&!Object.values(report.links).includes(true))return ['offline',t('غير متصل','Offline')];
     const items=controls().filter(d=>d.vendor_mac);
     const statuses=items.map(d=>deviceStatus(d));
-    if(!items.length)statuses.push(...sensors().map(d=>deviceStatus(d)));
+    if(!items.length)statuses.push(...sensors().map(d=>report?.links?.[d.id]===true?'online':deviceStatus(d)));
     if(statuses.length&&statuses.every(s=>s==='offline'))return ['offline',t('غير متصل','Offline')];
     if(statuses.length&&statuses.every(s=>s==='online'))return ['online',t('متصل','Online')];
     if(statuses.includes('online'))return ['partial',t('اتصال جزئي','Partial connection')];
@@ -140,6 +156,7 @@ window.garden=(()=>{
     </button>`;
   }
   function advice(){
+    if(window.fieldWatch)return window.fieldWatch.assessment(connection()[0]);
     const rules=limits(),lines=[],stale=[],offline=connection()[0]==='offline';
     if(offline)lines.push(t('اللوحة غير متصلة. راجع اتصال الشبكة ومؤشر الطاقة قبل محاولة التحكم.','Controller offline. Check the network and power indicators before using controls.'));
     if(state.liveError)lines.push(t('تعذر تحميل القياسات. أعد التحديث.','Readings unavailable. Try refreshing.'));
@@ -197,6 +214,7 @@ window.garden=(()=>{
     const list=controls().sort((a,b)=>type(a)===type(b)?a.name.localeCompare(b.name,undefined,{numeric:true}):['fan','pump','pad','shade','power'].indexOf(type(a))-['fan','pump','pad','shade','power'].indexOf(type(b)));
     return `<div class="garden">
       ${head}
+      ${advice()}
       <div class="g-layout">${scene()}
         <section class="g-quick"><div class="g-row"><h3>${t('التحكم السريع','Quick controls')}</h3><button type="button" data-view="control">${t('كل الأجهزة','All devices')}${icon('arrow')}</button></div>
           <div class="g-devices">${list.map(deviceRow).join('')||`<p class="g-empty">${t('لا توجد أجهزة تحكم','No controls assigned')}</p>`}</div>
@@ -205,7 +223,6 @@ window.garden=(()=>{
       </div>
       <div class="g-row g-section"><h3>${t('قراءات الحساسات','Sensor readings')}</h3><button type="button" data-view="monitoring">${t('تفاصيل القراءات','View readings')}${icon('arrow')}</button></div>
       <section class="g-metrics">${sensors().map(sensorCard).join('')||`<p>${t('لا توجد حساسات مخصصة','No sensors assigned')}</p>`}</section>
-      ${advice()}
       ${notices().length?`<button type="button" class="g-unread" data-view="alerts">${icon('alerts')} ${t('تنبيهات غير مقروءة','Unread alerts')} (${notices().length}) ${icon('arrow')}</button>`:''}
     </div>`;
   }
@@ -215,7 +232,7 @@ window.garden=(()=>{
     if(which==='limits'){
       const rules=limits();
       title=t('إعدادات المحصول','Crop settings');
-      body=`<form id="g-rules"><p>${t('الحدود دي للمساعد على المتصفح ده فقط. مفيش تشغيل تلقائي. سيب الحقل فاضي لإلغاء الحد.','These ranges only guide the assistant in this browser. No automatic commands. Leave a field blank to clear its limit.')}</p>
+      body=`<form id="g-rules"><p>${t('الإعدادات مشتركة لهذا البيت. اترك الحد فارغًا لإلغائه. لا تُرسل أي أوامر تلقائية.','Shared for this greenhouse. Leave limits blank to clear them. No automatic commands.')}</p>
         <label>${t('اسم المحصول','Crop name')}<input name="crop" maxlength="60" value="${esc(rules.crop)}"></label>
         ${sensors().map(d=>`<fieldset><legend>${esc(label(d))} ${esc(d.vendor_unit)}</legend><div>${['low','high'].map((k,i)=>`<label>${i?t('أقصى قيمة','Maximum'):t('أقل قيمة','Minimum')}<input name="${k}-${esc(d.id)}" type="number" step="any" value="${esc(rules[d.id]?.[k])}"></label>`).join('')}</div></fieldset>`).join('')}
         <p role="alert"></p><button class="primary">${t('حفظ الإعدادات','Save settings')}</button></form>`;
@@ -253,7 +270,7 @@ window.garden=(()=>{
     el.innerHTML=dialogContent(which,id);
     el.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
     document.body.append(el);el.showModal();
-    el.addEventListener('submit',e=>{
+    el.addEventListener('submit',async e=>{
       e.stopPropagation();e.preventDefault();
       const data=new FormData(e.target),rules={crop:String(data.get('crop')||'').trim()};
       const error=el.querySelector('[role="alert"]');
@@ -263,8 +280,19 @@ window.garden=(()=>{
         if(low!=null&&high!=null&&low>=high){error.textContent=t('الحد الأدنى لازم يكون أصغر من الحد الأقصى.','Minimum must be less than maximum.');return}
         rules[d.id]={low,high,unit:d.vendor_unit||''};
       }
-      if(!storeLocal(profileKey(),JSON.stringify(rules))){error.textContent=t('تعذر الحفظ في المتصفح','Browser storage unavailable');return}
-      dismiss();render();
+      if(!window.fieldWatch?.permitted()||activeDialog?.el!==el)return;
+      const save=el.querySelector('.primary'),version=scopeVersion;
+      if(save.disabled)return;
+      save.disabled=true;
+      try{
+        const limits=sensors().map(d=>({id:d.id,...rules[d.id]}));
+        await api(scope(`sites/${state.siteId}/crop`),{method:'PUT',body:JSON.stringify({crop:rules.crop,limits})});
+        if(version!==scopeVersion)return;
+        if(activeDialog?.el===el)dismiss();
+        toast(t('تم حفظ إعدادات المحصول لهذا البيت.','Crop settings saved for this greenhouse.'));
+        await window.fieldWatch.update();
+      }catch(err){save.disabled=false;error.textContent=err.message==='INVALID_LIMITS'?t('راجع الحدود ونسب الرطوبة من ٠ إلى ١٠٠.','Check the limits and use 0–100 for humidity.'):t('تعذر الحفظ. راجع صلاحياتك والاتصال.','Could not save. Check permissions and connection.')}
+
     });
   }
   function restoreFocus(key){
@@ -272,7 +300,7 @@ window.garden=(()=>{
   }
   function reset(){
     scopeVersion++;charts.clear();photo=false;expanded=false;rotation=.55;refreshing=false;
-    dispose?.();dispose=null;dismiss();
+    clearTimeout(channelExpiry);dispose?.();dispose=null;dismiss();
     document.body.classList.remove('g-expanded');
   }
   function clear(){
@@ -286,7 +314,12 @@ window.garden=(()=>{
     holder.innerHTML=iconButton(dark()?'sun':'moon','theme',dark()?t('الوضع النهاري','Light theme'):t('الوضع الليلي','Dark theme'))+
       (installPrompt?iconButton('download','install',t('تثبيت التطبيق','Install app')):'')+
       `<button type="button" data-view="alerts" class="g-tool g-bell" aria-label="${t('التنبيهات','Alerts')}">${icon('alerts')}${notices().length?`<b>${notices().length}</b>`:''}</button>`;
-    dock.hidden=!customer;
+    dock.hidden=false;
+    if(!customer){
+      const tabs=['admin','overview','users','alerts'];
+      const names=[t('المزارع','Farms'),t('البيت','House'),t('الحسابات','Users'),t('التنبيهات','Alerts')];
+      dock.innerHTML=tabs.map((v,i)=>'<button type="button" data-view="'+v+'" '+(state.view===v?'aria-current="page"':'')+'>'+icon(v)+names[i]+'</button>').join('');
+    }
     if(customer){
       const labels=[t('الرئيسية','Home'),t('التحكم','Controls'),t('التحليلات','Analytics'),t('التنبيهات','Alerts'),t('حسابي','Account')];
       dock.innerHTML=modes.map((m,i)=>`<button type="button" data-view="${m}" ${state.view===m||m==='history'&&state.view==='monitoring'?'aria-current="page"':''}>${icon(m==='history'?'trend':m)}${labels[i]}</button>`).join('');
@@ -295,7 +328,7 @@ window.garden=(()=>{
         $('#content').prepend(identity);
       }
     }
-    dispose?.();dispose=null;
+    clearTimeout(channelExpiry);dispose?.();dispose=null;
     if(state.view!=='overview'){expanded=false;dismiss()}
     document.body.classList.toggle('g-expanded',expanded);
     if(state.view==='overview'){
@@ -308,9 +341,12 @@ window.garden=(()=>{
           (target||el.querySelector('button'))?.focus({preventScroll:true});
         }
       }
+      const deadlines=controls().map(d=>state.controlReadiness[d.id]).filter(freshCheck).map(c=>c.receivedAt+MAX_CHECK_AGE);
+      if(deadlines.length)channelExpiry=setTimeout(()=>{if(state.me&&state.view==='overview')render()},Math.max(0,Math.min(...deadlines)-Date.now()+5));
       const world=$('.g-world');
       if(world&&window.mountGreenhouse){
-        const devices=controls().map(d=>({id:d.id,name:d.name,type:type(d),...channel(d)}));
+        const devices=controls().map(d=>({id:d.id,name:d.name,type:type(d),...channel(d),
+          validUntil:(state.controlReadiness[d.id]?.receivedAt||0)+MAX_CHECK_AGE}));
         dispose=window.mountGreenhouse(world,{rotation,devices,icon,dark:dark(),onRotate:a=>rotation=a});
       }
       void loadCharts();
@@ -350,7 +386,7 @@ window.garden=(()=>{
     if(action==='refresh'&&!refreshing){
       const version=scopeVersion;
       refreshing=true;render();
-      await Promise.all([refreshVendorReadings(),refreshAlertState(),pollControls(monitor)]);
+      await Promise.all([refreshVendorReadings(),refreshAlertState(),pollControls(monitor),window.fieldWatch?.update()]);
       if(version===scopeVersion&&state.me){refreshing=false;render()}
       return;
     }
@@ -366,5 +402,5 @@ window.garden=(()=>{
   });
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;if(window.migFarmLanguage&&state.me)sync()});
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/farm-worker.js').catch(()=>{});
-  return {overview,sync,clear,reset,historyChart,channel,advice};
+  return {overview,sync,clear,reset,historyChart,channel,advice,icon,label};
 })();

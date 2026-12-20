@@ -1,3 +1,4 @@
+import { validateProfile } from './watch.mjs';
 import { createServer } from 'node:http';
 import { URL } from 'node:url';
 import { readFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ const publicDir=join(dirname(fileURLToPath(import.meta.url)),'..','public');
 const publicFiles=new Map([
   ...Object.entries({
     'garden.css':'text/css; charset=utf-8','greenhouse.js':'text/javascript; charset=utf-8',
-    'garden.js':'text/javascript; charset=utf-8','farm-worker.js':'text/javascript; charset=utf-8',
+    'watch.js':'text/javascript; charset=utf-8','watch.css':'text/css; charset=utf-8','garden.js':'text/javascript; charset=utf-8','farm-worker.js':'text/javascript; charset=utf-8',
     'manifest.webmanifest':'application/manifest+json','farm-192.png':'image/png','farm-512.png':'image/png'
   }).map(([file,type])=>['/'+file,[type,readFileSync(join(publicDir,file))]]),
   ['/', ['text/html; charset=utf-8',readFileSync(join(publicDir,'index.html'))]],
@@ -154,7 +155,7 @@ async function readControls(devices,role,provider,now,{includeOffline=false}={})
   return checks;
 }
 
-export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),secureCookies=true,refreshAlerts}) {
+export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),secureCookies=true,refreshAlerts,watch,push}) {
   return createServer(async (req,res)=>{
     try {
       const url=new URL(req.url,`http://${req.headers.host||'localhost'}`);
@@ -219,8 +220,34 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
         return json(res,200,{tenants:rows});
       }
 
+      if(req.method==='GET'&&path==='/api/watch'&&watch)return watch.listen(res);
+      if(req.method==='GET'&&/^\/api\/notifications\/[a-f0-9]{32}$/.test(path)){
+        const dest=await db.prepare('SELECT tenant_id,site_id FROM alerts WHERE id=?').get(path.split('/').pop());
+        if(!dest)return error(res,404,'NOT_FOUND');
+        if(!platformOwner){
+          const m=await membershipFor(db,dest.tenant_id,user.id,now());
+          if(!m||!(await visibleSiteIds(db,dest.tenant_id,user.id,m.role)).includes(dest.site_id))return error(res,404,'NOT_FOUND');
+        }
+        return json(res,200,dest);
+      }
+      if(path==='/api/notifications'&&push){
+        if(req.method==='GET'){
+          const enabled=Boolean(await db.prepare('SELECT 1 FROM browser_alerts WHERE session_hash=?').get(user.token_hash));
+          return json(res,200,{publicKey:push.publicKey,enabled});
+        }
+        if(req.method==='POST'){
+          const body=await bodyJson(req);
+          if(!await push.save(body.subscription,user.token_hash,body.language))return error(res,400,'INVALID_SUBSCRIPTION');
+          return json(res,200,{ok:true});
+        }
+        if(req.method==='DELETE'){
+          await db.prepare('DELETE FROM browser_alerts WHERE session_hash=?').run(user.token_hash);
+          return json(res,200,{ok:true});
+        }
+      }
       if (path.startsWith('/api/admin/')) {
         if (!platformOwner) return error(res,403,'FORBIDDEN');
+        if (req.method==='GET'&&path==='/api/admin/conditions'&&watch)return json(res,200,{sites:await watch.sites()});
         if (req.method==='GET'&&path==='/api/admin/vendor/equipment-check') {
           if (!provider.inspectEquipment) return error(res,503,'PROVIDER_NOT_CONFIGURED');
           const checks=await provider.inspectEquipment();
@@ -350,6 +377,25 @@ export function createApp({db,provider=unconfiguredProvider,now=()=>Date.now(),s
       if (!membership) return error(res,404,'NOT_FOUND');
       const siteIds=await visibleSiteIds(db,tenantId,user.id,membership.role);
 
+      if (req.method==='GET'&&resource==='conditions'&&watch){
+        return json(res,200,{sites:await watch.sites(tenantId,siteIds)});
+      }
+      if (req.method==='PUT'&&/^sites\/[a-f0-9]{32}\/crop$/.test(resource)){
+        const id=resource.split('/')[1];
+        if(!siteIds.includes(id))return error(res,404,'NOT_FOUND');
+        if(!controlRoles.has(membership.role))return error(res,403,'FORBIDDEN');
+        const sensors=await db.prepare('SELECT id,vendor_data_class,vendor_unit FROM devices WHERE site_id=? AND tenant_id=?').all(id,tenantId);
+        const rules=validateProfile(await bodyJson(req),sensors);
+        if(!rules)return error(res,400,'INVALID_LIMITS');
+        await db.transaction(async()=>{
+          await db.prepare(`INSERT INTO site_profiles (site_id,tenant_id,profile_json,updated_at) VALUES (?,?,?,?)
+            ON CONFLICT (site_id) DO UPDATE SET profile_json=excluded.profile_json,updated_at=excluded.updated_at`)
+            .run(id,tenantId,JSON.stringify(rules),iso(now()));
+          await audit(db,tenantId,user.id,'crop.update','site',id,{crop:rules.crop},now());
+        });
+        if(watch)void watch.refresh(true).catch(()=>{});
+        return json(res,200,{rules});
+      }
       if (req.method==='GET'&&resource==='farms') {
         let rows=await db.prepare('SELECT id,name,created_at FROM farms WHERE tenant_id=? ORDER BY name').all(tenantId);
         if (!platformOwner&&membership.role!=='support') {

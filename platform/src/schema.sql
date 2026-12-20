@@ -119,6 +119,23 @@ CREATE TABLE IF NOT EXISTS alert_acknowledgements (
   acknowledged_at TEXT NOT NULL,
   PRIMARY KEY (alert_id,user_id)
 );
+CREATE TABLE IF NOT EXISTS site_profiles (
+  site_id TEXT PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  profile_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notification_keys (
+  id INTEGER PRIMARY KEY,
+  public_key TEXT NOT NULL,
+  private_key TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS browser_alerts (
+  endpoint TEXT PRIMARY KEY,
+  session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  keys_json TEXT NOT NULL,
+  language TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
