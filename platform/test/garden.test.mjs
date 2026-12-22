@@ -168,3 +168,21 @@ test('only recent confirmed fan states open illustrated shutters, with independe
   ctx.window.migFarmLanguage={current:'en'};
   assert.match(app.overview(),/Enter greenhouse/);
 });
+
+test('shared Arabic and Latin typefaces ship locally with both palettes and mobile theme colors',()=>{
+  const design=load('design.css'),html=load('index.html'),manifest=JSON.parse(load('manifest.webmanifest'));
+  const fonts=[...design.matchAll(/@font-face\{[^}]*url\('\/(fonts\/[^']+\.woff2)'\)[^}]*font-weight:(\d+)/g)];
+  assert.deepEqual(fonts.map(m=>Number(m[2])),[400,500,600,700]);
+  for(const [,path] of fonts){
+    const b=readFileSync(new URL('../public/'+path,import.meta.url));
+    assert.equal(b.toString('ascii',0,4),'wOF2');
+    assert.equal(b.readUInt32BE(8),b.length);
+  }
+  assert.match(load('fonts/LICENSE.txt'),/SIL OPEN FONT LICENSE/i);
+  assert.ok(html.includes('name="theme-color" content="'+manifest.theme_color+'"'));
+  assert.ok(design.includes('--canvas:'+manifest.background_color));
+  const css=['design.css','watch.css','garden.css','language.css','experience.css','controls.css','refined.css'].map(load).join('\n');
+  assert.doesNotMatch(css,/var\(--green\)|Inter,Cairo/);
+  const declared=new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]));
+  for(const [,key] of css.matchAll(/var\((--[\w-]+)\)/g))assert.ok(declared.has(key),key);
+});

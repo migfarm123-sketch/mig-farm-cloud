@@ -101,14 +101,12 @@ async function validSiteScope(db,tenantId,ids) {
   const rows=await db.prepare(`SELECT id FROM sites WHERE tenant_id=? AND id IN (${ids.map(()=>'?').join(',')})`).all(tenantId,...ids);
   return rows.length===ids.length;
 }
-// Only bundled font subsets are public. A local zero-install checkout can use system fonts.
-for (const [family,script] of [['cairo','arabic'],['inter','latin']]) {
-  const filename=family+'-'+script+'-wght-normal.woff2';
-  try {
-    const data=readFileSync(join(publicDir,'..','node_modules','@fontsource-variable',family,'files',filename));
-    publicFiles.set('/'+family+'.woff2',['font/woff2',data]);
-  } catch(error) { if(error.code!=='ENOENT')throw error; }
+// Only these local typefaces and their bundled OFL license are public.
+for (const weight of ['Regular','Medium','SemiBold','Bold']) {
+  const file='IBMPlexSansArabic-'+weight+'.woff2';
+  publicFiles.set('/fonts/'+file,['font/woff2',readFileSync(join(publicDir,'fonts',file))]);
 }
+publicFiles.set('/fonts/LICENSE.txt',['text/plain; charset=utf-8',readFileSync(join(publicDir,'fonts','LICENSE.txt'))]);
 function sameOrigin(req) {
   const origin=req.headers.origin;
   if (!origin) return true;
