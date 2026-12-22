@@ -4,6 +4,12 @@ window.garden=(()=>{
   const t=(ar,eng)=>en()?eng:ar;
   const esc=x=>escapeHtml(x);
   const paths={
+    control:'<rect x="3" y="2" width="18" height="20" rx="2"/><path d="M7 6h10v6H7zM7 17h1m4 0h1m3 0h1"/>',
+    enter:'<path d="M4 21V3h11v18H4Zm11-9h7m-3-3 3 3-3 3M8 7v10l7 4V3Z"/>',
+    leave:'<path d="M9 4H4v16h5m-1-8h13m-5-5 5 5-5 5"/>',
+    plus:'<path d="M5 12h14M12 5v14"/>',minus:'<path d="M5 12h14"/>',up:'<path d="m6 15 6-6 6 6"/>',
+    front:'<path d="M2 21h20V9L12 3 2 9v12Zm7 0v-9h6v9M5 12v3m14-3v3"/>',
+    homeView:'<path d="M3 11a9 9 0 1 1 2.1 6M3 4v7h7"/>',
     share:'<path d="M12 2v13M7 7l5-5 5 5M6 10H4v11h16V10h-2"/>',
     sun:'<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
     moon:'<path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/>',
@@ -65,7 +71,8 @@ window.garden=(()=>{
   const stamp=x=>esc((x||'').replace('T',' ').slice(0,16));
   const name=()=>state.tenants.find(x=>x.id===state.tenantId)?.name||'';
   const modes=['overview','control','history','alerts','profile'];
-  let photo=false,expanded=false,rotation=.55,dispose,installPrompt,activeDialog=null,previousFocus;
+  const freshPose=()=>window.greenhouseTour?.newPose()||{mode:'outside'};
+  let photo=false,expanded=false,pose=freshPose(),dispose,installPrompt,activeDialog=null,previousFocus;
   let channelExpiry;
   let charts=new Map(),scopeVersion=0,refreshing=false;
   const profileKey=()=>['mig-limits',state.me.id||state.me.email,state.tenantId,state.siteId].join('.');
@@ -191,15 +198,29 @@ window.garden=(()=>{
       return `<button type="button" class="g-chip pos-${i} tone-${type(d)}" data-sensor="${esc(d.id)}" data-garden-key="p${esc(d.id)}" title="${esc(label(d))} ${stamp(r?.measured_at_vendor)}">
         ${icon(type(d))}${value(r)}${r&&!fresh?`<small>${t('قديمة','Old')}</small>`:''}</button>`;
     }).join('');
-    return `<section class="g-scene ${expanded?'expanded':''} ${photo?'show-photo':''}">
+    const inside=pose.mode!=='outside';
+    const action=(name,glyph,label,active=false)=>`<button type="button" data-garden="${name}" data-garden-key="${name}" ${active?'aria-current="true" ':''}class="tour-action ${active?'is-active':''}">${icon(glyph)}<span>${label}</span></button>`;
+    const sections=[['fans','fan',t('المراوح','Fans')],['panel','control',t('لوحة التحكم','Panel')],['cooling','pad',t('خلايا التبريد','Cooling pad')]];
+    const viewLabel=inside?sections.find(r=>r[0]===pose.mode)[2]:t('مجسم الجرين من الخارج','Greenhouse exterior');
+    return `<section ${expanded?'role="dialog" aria-modal="true" ':''}class="g-scene tour ${inside?'tour-inside':''} ${expanded?'expanded':''} ${photo?'show-photo':''}" aria-label="${viewLabel}">
       <header><div><h3>${icon('sites')} <bdi>${esc(site?.name)}</bdi></h3><span class="g-status ${status}">${icon(status==='online'?'wireless':'disconnected')}${word}</span></div>
-        <div class="g-scene-tools">${iconButton(photo?'model':'photo','photo',photo?t('عرض المجسم','3D view'):t('صورة توضيحية','Reference image'))}
-        ${iconButton(expanded?'close':'expand','expand',expanded?t('تصغير','Exit full view'):t('تكبير','Expand view'))}</div></header>
+        <div class="g-scene-tools">${inside?action('exit','leave',t('خروج من الجرين','Exit tour')):`
+        ${iconButton(photo?'model':'photo','photo',photo?t('عرض المجسم','3D view'):t('صورة توضيحية','Illustrative photo'))}
+        ${iconButton(expanded?'close':'expand','expand',expanded?t('تصغير','Exit full view'):t('تكبير','Expand view'))}`}</div></header>
       ${photo?`<div class="g-reference"><span>${t('صورة توضيحية للبيوت المحمية','Illustrative greenhouse photo')}</span></div>`:`<div class="g-world">
-      <canvas role="img" aria-label="${t('مجسم توضيحي تفاعلي للبيت المحمي','Interactive illustrative greenhouse model')}"></canvas>
-      <div class="g-pins"></div>${chips}</div>`}
-      <footer>${!photo?`<span>${icon('model')} ${t('مجسم توضيحي','Illustrative model')}</span>
-      <div>${iconButton('rotate','rotate',t('تدوير المجسم','Rotate model'))}<button type="button" data-garden="reset">${t('إعادة الضبط','Reset view')}</button></div>`:''}</footer>
+      <canvas tabindex="0" data-garden-key="tour-canvas" role="img" aria-label="${viewLabel} · ${t('اسحب أو استخدم الأسهم لتغيير زاوية النظر','Drag or use arrow keys to look around')}"></canvas>
+      ${inside?'':chips}</div>`}
+      ${!photo&&(expanded||inside)?`<div class="tour-lens">
+        ${iconButton('plus','zoom-in',t('تقريب','Zoom in'))}
+        ${iconButton('minus','zoom-out',t('إبعاد','Zoom out'))}
+        ${inside?iconButton('rotate','rotate',t('استدارة ربع دورة','Turn 90 degrees'))+iconButton('homeView','reset',t('إعادة الضبط','Reset view')):''}
+      </div>`:''}
+      ${inside?`<div class="tour-walk">${iconButton('up','forward',t('تقدم خطوة','Move forward'))}${iconButton('down','backward',t('ارجع خطوة','Move back'))}</div>`:''}
+      <footer>${inside?`<div class="tour-nav" role="group" aria-label="${t('زوايا الجولة','Tour views')}">${sections.map(([key,glyph,title])=>action(key,glyph,title,key===pose.mode)).join('')}</div>
+        <small>${t('اسحب للنظر حولك · ترتيب المراوح توضيحي','Drag to look around · Fan channel order is illustrative')}</small>`:photo? action('photo','model',t('رجوع للمجسم','3D view')):`
+        ${action('enter','enter',t('دخول الجرين','Enter greenhouse'))}
+        <div>${iconButton('front','front',t('الواجهة الأمامية','Front view'))}${iconButton('rotate','rotate',t('تدوير المجسم','Rotate model'))}${iconButton('homeView','reset',t('إعادة الضبط','Reset view'))}</div>`}
+      </footer>
     </section>`;
   }
   function overview(){
@@ -300,7 +321,7 @@ window.garden=(()=>{
     [...document.querySelectorAll('[data-garden-key]')].find(b=>b.dataset.gardenKey===key)?.focus({preventScroll:true});
   }
   function reset(){
-    scopeVersion++;charts.clear();photo=false;expanded=false;rotation=.55;refreshing=false;
+    scopeVersion++;charts.clear();photo=false;expanded=false;pose=freshPose();refreshing=false;
     clearTimeout(channelExpiry);dispose?.();dispose=null;dismiss();
     document.body.classList.remove('g-expanded');
   }
@@ -389,7 +410,7 @@ window.garden=(()=>{
       }
     }
     clearTimeout(channelExpiry);dispose?.();dispose=null;
-    if(state.view!=='overview'){expanded=false;dismiss()}
+    if(state.view!=='overview'){expanded=false;pose=freshPose();dismiss()}
     document.body.classList.toggle('g-expanded',expanded);
     if(state.view==='overview'){
       if(activeDialog&&activeDialog.which!=='limits'){
@@ -407,11 +428,15 @@ window.garden=(()=>{
       if(world&&window.mountGreenhouse){
         const devices=controls().map(d=>({id:d.id,name:d.name,type:type(d),...channel(d),
           validUntil:(state.controlReadiness[d.id]?.receivedAt||0)+MAX_CHECK_AGE}));
-        dispose=window.mountGreenhouse(world,{rotation,devices,icon,dark:dark(),onRotate:a=>rotation=a});
+        dispose=window.mountGreenhouse(world,{pose,devices});
       }
       void loadCharts();
     }
-    if(focusKey&&!activeDialog)restoreFocus(focusKey);
+    if(!activeDialog){
+      if(focusKey)restoreFocus(focusKey);
+      if(expanded&&!document.activeElement?.closest('.tour'))restoreFocus(pose.mode==='outside'?'expand':'exit');
+      if(!expanded&&focusKey==='exit')restoreFocus('enter');
+    }
   }
   document.addEventListener('click',async event=>{
     const button=event.target.closest('button');
@@ -452,13 +477,28 @@ window.garden=(()=>{
     }
     if(action==='photo')photo=!photo;
     else if(action==='expand')expanded=!expanded;
-    else if(action==='rotate')rotation+=Math.PI/2;
-    else if(action==='reset')rotation=.55;
+    else if(['enter','exit','rotate','reset','front','fans','panel','cooling','zoom-in','zoom-out','forward','backward'].includes(action)){
+      if(!window.greenhouseTour)return;
+      if(action==='enter')expanded=true;
+      if(action==='exit')expanded=false;
+      window.greenhouseTour.navigate(pose,action);
+    }
     else return;
     render();
   });
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&expanded&&!activeDialog){expanded=false;render()}
+    if(!expanded||activeDialog)return;
+    if(e.key==='Escape'){
+      const inside=pose.mode!=='outside';
+      expanded=false;if(inside)pose=freshPose();render();restoreFocus(inside?'enter':'expand');
+    }
+    if(e.key==='Tab'){
+      const choices=[...document.querySelectorAll('.tour.expanded :is(button,canvas)')];
+      const i=choices.indexOf(document.activeElement),last=choices.length-1;
+      if(i<0||i===(e.shiftKey?0:last)){
+        e.preventDefault();choices[e.shiftKey?last:0]?.focus({preventScroll:true});
+      }
+    }
   });
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;if(window.migFarmLanguage&&state.me)sync()});
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/farm-worker.js').catch(()=>{});

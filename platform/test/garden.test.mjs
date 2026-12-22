@@ -100,3 +100,71 @@ test('Apple install assistance skips installed apps, Android and non-touch Mac b
   assert.equal(appleClient('Macintosh',{platform:'MacIntel',maxTouchPoints:0}).controls.length,0);
   assert.equal(appleClient('Macintosh',{platform:'MacIntel',maxTouchPoints:5}).controls.length,1);
 });
+
+function tourFixture(){
+  const ctx={window:{},performance:{now:()=>250}};
+  // Inspect the real meshes and camera without publishing renderer internals.
+  runInNewContext(load('greenhouse.js').replace('window.mountGreenhouse=mount;',
+    'window.inspect={vents,build,camera,viewpoint,entrance,running,visiblePart,motion,RIDGE,END};'),ctx);
+  return {...ctx.window.greenhouseTour,...ctx.window.inspect};
+}
+test('tour models two large flank fans, smaller transom fan, cabinet and opposite cooling wall',()=>{
+  const {vents,build,END}=tourFixture();
+  const parts=build(),[[left,y,w],[right,y2,w2],[top,cy,small]]=vents;
+  assert.equal(vents.length,3);
+  assert.ok(left<0&&right===-left&&y===y2&&w===w2);
+  assert.ok(top===0&&small<w&&cy-small/2>y+w/2);
+  for(const vertices of parts)assert.ok(vertices.length%24===0&&vertices.length&&vertices.every(Number.isFinite));
+  const texturePoints=tile=>{
+    const points=[];
+    for(let i=0;i<parts[0].length;i+=8){
+      const [x,y,z,u,v]=parts[0].slice(i,i+5);
+      if(Math.floor(u*4)+4*Math.floor(v*4)===tile)points.push({x,y,z});
+    }
+    assert.ok(points.length);return points;
+  };
+  assert.ok(texturePoints(12).every(p=>p.x<0&&p.y<y-w/2&&p.z>END-.4));
+  assert.ok(texturePoints(7).every(p=>p.z< -END+.1));
+});
+test('tour fits the facade and indoor equipment on phones and desktops, and enters through the door',()=>{
+  const {vents,newPose,navigate,viewpoint,camera,entrance,END,RIDGE}=tourFixture();
+  for(const [w,h] of [[320,212],[390,844],[844,390],[920,320],[1180,690]]){
+    const pose=newPose(),view=()=>viewpoint(pose.mode,w,h,pose);
+    const visible=point=>{
+      const [x,y,depth]=camera(view(),w,h).project(point);
+      assert.ok(depth>0&&Math.abs(x)<1&&Math.abs(y)<1,JSON.stringify({point,w,h,x,y,depth}));
+    };
+    navigate(pose,'front');
+    visible([0,RIDGE+.04,END]);visible([0,0,END]);
+    const out=view();
+    navigate(pose,'enter');assert.equal(pose.mode,'fans');
+    for(const [x,y,size] of vents)for(const sign of [-1,1])visible([x+sign*size/2,y+sign*size/2,END-.15]);
+    const atDoor=entrance(out,view(),.51,w,h);
+    assert.ok(atDoor.door===1&&Math.abs(atDoor.x)<.3&&atDoor.y<2.2&&Math.abs(atDoor.z-END)<.3);
+    navigate(pose,'panel');visible([-1.58,.94,END-.305]);
+    navigate(pose,'cooling');visible([0,1.6,-END+.03]);
+    for(let i=0;i<30;i++){
+      navigate(pose,'forward');
+      if(i===10)navigate(pose,'rotate');
+      const {x,z}=view();assert.ok(Math.abs(x)<2.3&&Math.abs(z)<3);
+    }
+    navigate(pose,'reset');assert.equal(pose.mode,'cooling');assert.equal(pose.turn,0);
+    navigate(pose,'exit');assert.equal(pose.mode,'outside');
+  }
+});
+test('only recent confirmed fan states open illustrated shutters, with independent rotors and no command access',()=>{
+  const {running,visiblePart,motion}=tourFixture(),future=Date.now()+30000;
+  for(const f of [undefined,{on:false,validUntil:future},{on:true},{on:true,validUntil:0}])assert.equal(running(f),false);
+  assert.equal(running({on:true,validUntil:future}),true);
+  const angles=[null,.8,0];
+  for(const i of [0,1,2]){
+    assert.equal(visiblePart(8+i,{},angles),i===0);
+    assert.equal(visiblePart(11+i,{},angles),i!==0);
+    assert.equal(motion(2+i,{},angles)[2],angles[i]??0);
+  }
+  assert.doesNotMatch(load('greenhouse.js'),/fetch\(|sendDeviceCommands|XMLHttpRequest|\.api\(/);
+  const {app,ctx}=fixtures();
+  assert.match(app.overview(),/دخول الجرين/);
+  ctx.window.migFarmLanguage={current:'en'};
+  assert.match(app.overview(),/Enter greenhouse/);
+});
