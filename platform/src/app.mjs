@@ -29,7 +29,8 @@ const publicFiles=new Map([
   ...Object.entries({
     'garden.css':'text/css; charset=utf-8','greenhouse.js':'text/javascript; charset=utf-8',
     'watch.js':'text/javascript; charset=utf-8','watch.css':'text/css; charset=utf-8','garden.js':'text/javascript; charset=utf-8','farm-worker.js':'text/javascript; charset=utf-8',
-    'manifest.webmanifest':'application/manifest+json','farm-192.png':'image/png','farm-512.png':'image/png'
+    'manifest.webmanifest':'application/manifest+json','farm-192.png':'image/png','farm-512.png':'image/png',
+    'apple-touch-icon.png':'image/png','farm-maskable-512.png':'image/png'
   }).map(([file,type])=>['/'+file,[type,readFileSync(join(publicDir,file))]]),
   ['/', ['text/html; charset=utf-8',readFileSync(join(publicDir,'index.html'))]],
   ['/app.css', ['text/css; charset=utf-8',readFileSync(join(publicDir,'app.css'))]],

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext,Script} from 'node:vm';
+import {createApp} from '../src/app.mjs';
 
 const load=file=>readFileSync(new URL('../public/'+file,import.meta.url),'utf8');
 function fixtures(){
@@ -57,10 +58,35 @@ test('model, install manifest and network-only worker ship with the app',()=>{
   new Script(load('greenhouse.js'));
   const manifest=JSON.parse(load('manifest.webmanifest'));
   assert.equal(manifest.start_url,'/');
-  for(const {src} of manifest.icons)assert.equal(load(src.slice(1)).slice(1,4),'PNG');
   const worker=load('farm-worker.js');
   assert.match(worker,/r.method!=='GET'/);
   assert.doesNotMatch(worker,/caches\.|indexedDB|syncManager/);
+});
+
+test('home screen icons for iOS and Android are public square PNGs at the declared sizes',async t=>{
+  const server=createApp({});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const html=await (await fetch(base+'/')).text();
+  const apple=html.match(/<link rel="apple-touch-icon" sizes="180x180" href="([^"]+)"/);
+  assert.ok(apple);
+  const {icons}=await (await fetch(base+'/manifest.webmanifest')).json();
+  for (const [purpose,sizes] of [['any','192x192'],['any','512x512'],['maskable','512x512']]) {
+    assert.ok(icons.some(icon=>icon.purpose===purpose&&icon.sizes===sizes));
+  }
+  for(const {src,sizes,type} of [...icons,{src:apple[1],sizes:'180x180',type:'image/png'}]){
+    const url=new URL(src,base);
+    assert.equal(url.origin,base);
+    const response=await fetch(url);
+    assert.equal(response.status,200);
+    assert.equal(type,'image/png');
+    assert.equal(response.headers.get('content-type'),type);
+    const data=Buffer.from(await response.arrayBuffer());
+    assert.equal(data.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(data.readUInt32BE(16)+'x'+data.readUInt32BE(20),sizes);
+    assert.equal(data[25],2,'RGB without alpha for an opaque background');
+  }
 });
 
 function appleClient(ua,options={}){

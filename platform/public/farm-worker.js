@@ -21,7 +21,7 @@ self.addEventListener('push',event=>{
     limit_low:en?'A crop reading fell below its lower limit.':'انخفضت قراءة عن الحد الأدنى للمحصول.'
   }[category];
   if(message)event.waitUntil(self.registration.showNotification('Mig Farm Cloud',{
-    data:{id},body:message,tag:'farm-'+id,icon:'/farm-192.png',dir:en?'ltr':'rtl',lang:en?'en':'ar'
+    data:{id},body:message,tag:'farm-'+id,icon:'/farm-192.png?v=mig-farm',dir:en?'ltr':'rtl',lang:en?'en':'ar'
   }));
 });
 self.addEventListener('notificationclick',event=>{
